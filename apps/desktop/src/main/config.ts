@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 /**
@@ -85,9 +86,10 @@ export function livekitBind(repoRoot: string | null): { host: string; port: numb
 
 /** Everything Marvi owns. Must match STATE_DIR_NAME in the Rust core and
  * `root()` in marvi_gateway/paths.py — three copies, one name. */
-export function stateDir(): string {
+export function stateDir(platform: NodeJS.Platform = process.platform): string {
   const configured = process.env['MARVI_HOME']?.trim()
   if (configured) return configured
+  if (platform === 'darwin') return join(homedir(), 'Library', 'Application Support', 'Marvi-OS')
   return join(process.env['LOCALAPPDATA'] ?? '', 'Marvi-OS')
 }
 

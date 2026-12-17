@@ -544,3 +544,10 @@ Agent Client Protocol as ordinary sub-agent jobs (Phase 16D): their
 permission requests use the same confirmation path through the internal
 `coder_permission` tool, and the one-shot CLI remains only as a fallback for a
 coder with no ACP server. Durable jobs and a board are Phase 17.
+
+## ADR-029 — Start macOS support with an offline Electron preview
+
+Reuse the existing renderer and build a local app with ad hoc signing. Keep
+Gateway access disabled until the service stack and its ownership checks have
+been validated on macOS. This also keeps the preview from sending credentials
+to an unrelated process on the default port.

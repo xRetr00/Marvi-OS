@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -48,7 +49,7 @@ describe('native pet host protocol', () => {
   it('resolves development artifacts outside the desktop package', () => {
     const paths = resolvePetHostPaths({
       isPackaged: false,
-      getAppPath: () => 'D:\\repo\\apps\\desktop'
+      getAppPath: () => resolve('repo', 'apps', 'desktop')
     })
     expect(paths.executable.replaceAll('\\', '/')).toContain(
       '/apps/pet-host/target/release/marvi-pet-host.exe'

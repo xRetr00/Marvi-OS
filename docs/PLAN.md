@@ -1,5 +1,9 @@
 # Delivery Plan
 
+The [macOS preview](phases/macos.md) covers desktop startup. Next, validate
+the Gateway independently on macOS, then test process ownership and authenticated
+IPC before enabling services. Voice and native integrations need separate checks.
+
 2026-09-09: The user reports browser acceptance and authorizes computer use.
 Continuation validates native app control, password-field redaction and worker
 retirement after timeouts; Island status now waits for content-free revisions.

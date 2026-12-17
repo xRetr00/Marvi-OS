@@ -1,5 +1,17 @@
 # Implementation Log
 
+## 2026-12-17 — macOS desktop preview
+
+- Added the [offline Mac shell](phases/macos.md), menu bar and Application
+  Support storage. Windows native resources stay in the Windows package.
+- Restored optional Mac build binaries in the lockfile. Added a local archive
+  build and a two-window smoke test. Made the pet fixture portable and aligned
+  the icon test with the existing 47 entries.
+- Verified 627 desktop tests, both type checks and the Electron smoke test on
+  Apple Silicon. The extracted archive passed strict signature verification
+  and launched two renderers. macOS emitted a sandbox extension warning for
+  the temporary app path. Distribution signing and notarization remain open.
+
 ## 2026-09-24 — Provider fallback and prompt-budget hardening
 
 - Prevented a local GGUF/safetensors filesystem path from being forwarded as a

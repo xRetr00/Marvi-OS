@@ -1,5 +1,13 @@
 # Upstream Reuse Ledger
 
+## macOS desktop build
+
+The lockfile includes the unmodified Darwin binaries of [esbuild](https://github.com/evanw/esbuild)
+0.25.12 and 0.28.2 and [Rollup](https://github.com/rollup/rollup) 4.62.4 for
+arm64 and x64, plus [fsevents](https://github.com/fsevents/fsevents) 2.3.3.
+All are MIT licensed optional dependencies. Update through the parent build
+tools and check the lockfile on a clean install for both Mac architectures.
+
 ## Web page readers — 2026-09-23
 
 - [Trafilatura](https://trafilatura.readthedocs.io/en/latest/) 2.2.x, Apache-2.0,

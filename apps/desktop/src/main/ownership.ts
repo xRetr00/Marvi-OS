@@ -37,7 +37,7 @@ import { describeProcess, isSameProcess, killTree, type ProcessRecord } from './
 
 export interface RuntimeRecord {
   launchId: string
-  /** The machine's boot time, ISO 8601 UTC. PIDs from before it mean nothing. */
+  /** Windows boot time or macOS boot session UUID. PIDs from before it mean nothing. */
   bootId: string
   desktop: ProcessRecord
   children: Record<string, ProcessRecord & { port?: number }>
@@ -58,6 +58,12 @@ export function runtimePath(stateDir: string): string {
  */
 export function bootId(): string {
   try {
+    if (process.platform === 'darwin') {
+      return execFileSync('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid'], {
+        encoding: 'utf8',
+        timeout: 2000
+      }).trim()
+    }
     return execFileSync(
       'powershell',
       [
