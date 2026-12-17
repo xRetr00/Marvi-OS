@@ -173,7 +173,7 @@ export function OverviewPage({
           </h3>
           <div className="ovp-flow">
             <Hop
-              label={macVoice ? 'Tap to talk' : t('Microphone')}
+              label={macVoice ? 'Voice input' : t('Microphone')}
               tone={macVoice ? 'neutral' : device('microphone') === 'on' ? 'ready' : 'danger'}
             />
             {!macVoice && <Hop label={t('LiveKit')} tone={toneOf(runtime.components.livekit?.state)} />}

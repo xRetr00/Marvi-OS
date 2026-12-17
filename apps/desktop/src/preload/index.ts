@@ -362,8 +362,8 @@ const marvi = {
   },
   clearChat: (threadId?: string): Promise<boolean> =>
     ipcRenderer.invoke('marvi:clear-chat', threadId),
-  startChatDictation: (language?: string): Promise<{ id: string } | null> =>
-    ipcRenderer.invoke('marvi:start-chat-dictation', language),
+  startChatDictation: (language?: string, handsFree?: boolean): Promise<{ id: string } | null> =>
+    ipcRenderer.invoke('marvi:start-chat-dictation', language, handsFree),
   pushChatDictationAudio: (
     id: string,
     pcm16: string

@@ -76,3 +76,12 @@
 .mac-actions button:hover:not(:disabled) {
   border-color: var(--ui-accent);
 }
+.mac-hint {
+  text-align: center;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+  margin: 0 0 12px;
+}
+.mac-actions {
+  flex-wrap: wrap;
+}

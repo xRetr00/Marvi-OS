@@ -1,0 +1,71 @@
+# Native macOS support
+
+Updated 2026-12-17. [Setup and verification](phases/macos.md) · [UI contract](UI.md)
+
+## Scope and shipping criteria
+
+The current Apple Silicon preview uses Electron for the control center and
+Island, a supervised Python Gateway and Mac-specific speech and inference
+backends. The goal is a Mac app that installs, works offline, handles system
+permissions, survives sleep and updates safely without a developer checkout.
+Keep shared Chat and Gateway behavior. Use native frameworks behind the
+existing capability bridge. Decide on SwiftUI replacements surface by surface
+after testing accessibility, resource use and window behavior.
+
+## What works today
+
+| Area | Implemented | Remaining checks or limitations |
+| --- | --- | --- |
+| Shell | arm64 app, menu bar, Dock restore, window controls, Island below menu bar | Preview signing, Windows-only settings still visible in places |
+| Gateway | Bundled Python, per-launch token, loopback, SQLite threads, process supervision | Crash recovery and upgrades on clean machines |
+| Chat | Streaming text, provider selection, local MLX launcher | MLX and model are separate. Test cloud providers and Keychain migration |
+| Voice | Tap-to-talk, Chat dictation, Metal Whisper, interruptible system speech, optional foreground hands-free | Synthetic input tested. Physical audio, echo and noise qualification remain open |
+| Release | Local ZIP build, signature check, isolated smoke profiles | No notarization, stable signing identity, installer or Mac updater |
+
+## Remaining milestones, in order
+
+1. **Audio reliability and privacy.** Test built-in, USB and Bluetooth routes,
+   denied and revoked permission, unplug, lock, wake and repeated sessions.
+   Measure false wakes per hour, missed phrases, cutoff rate, interruption
+   delay, memory and battery use with headphones and speakers. Compare a
+   dedicated on-device wake detector with the current transcript check.
+   Move capture off ScriptProcessorNode. Evaluate Core Audio voice processing
+   with a playback reference for echo cancellation. Require a multi-hour
+   soak without self-triggered replies or leaked microphone access.
+2. **Native voice service and Island.** Move capture to a supervised native
+   helper using AVAudioEngine if it meets the audio tests. Stream recognition
+   and playback, add voice selection and language controls. Offer separate,
+   explicit background listening with a menu-bar indicator and one-click
+   mute. Stop on lock and user switch. Test Spaces, fullscreen, external
+   displays and the notch. Keep background listening off by default.
+3. **Mac UI and onboarding.** Hide unsupported Windows controls, replace
+   degraded aggregate status with capability-specific health, add model
+   setup, microphone diagnostics and permission recovery. Provide standard
+   menus, shortcuts, keyboard navigation, VoiceOver labels, contrast,
+   reduced motion and localized layouts. Check the minimum window size and
+   light and dark appearances with screenshots.
+4. **Local inference and storage.** Add managed model downloads with hashes,
+   progress, disk checks and removal. Supervise an authenticated local server,
+   store secrets in Keychain and test offline start, failed launches, profile
+   export, migration and restore. Benchmark memory pressure across M-series
+   Macs before selecting model defaults.
+5. **Platform integrations.** Add native notification and login-item controls.
+   Port camera, screen capture, accessibility and automation behind separate
+   permission gates. Verify redaction, confirmations, revocation and audit
+   history before enabling actions. Qualify browser, accounts, memory,
+   scheduled work, room devices, presence and optional desktop pet separately.
+   Keep unavailable components disabled until each has a Mac acceptance test.
+6. **Distribution.** Declare supported macOS versions and hardware. Add arm64
+   CI, sign nested helpers with Developer ID and hardened runtime, notarize
+   and staple the release. Verify Gatekeeper on a clean Mac. Implement signed
+   updates and rollback, then test interrupted installation and migration
+   from the previous release. Validate uninstall and optional data removal.
+
+## Release evidence
+
+For each milestone link the tested commit, OS, hardware, models, measurements,
+UI changes, regression counts and remaining risks in the [phase log](phases/macos.md).
+Run both manual and hands-free flows before release. Verify that ignored speech
+creates no history and disabling listening releases the OS microphone indicator.
+Intel support remains an open hardware decision. A green synthetic test alone
+does not qualify acoustic performance or permission handling.

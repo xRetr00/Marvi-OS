@@ -17,12 +17,17 @@
   <a href="#start-with-marvi">Get started</a>
 </p>
 
-**macOS Voice and Chat preview** — Apple Silicon supports tap-to-talk,
+**macOS Voice and Chat preview** — Apple Silicon supports tap-to-talk and
+optional hands-free conversations with “Hey Marvi”, pause detection and
+voice interruption. It includes
 Metal-accelerated Whisper, spoken replies and persistent Chat through the
 Python Gateway. With Xcode Command Line Tools, Node 24, npm 11 and uv, run
 `npm ci`, `npm run setup:mac`, `npm run build:mac`, then `npm run chat:mac`
 for the optional local MLX model. The app bundle can also use a provider
-you configure. [Mac setup, tests and limits](docs/phases/macos.md)
+you configure. Open **Voice → Hands-free** and allow microphone access.
+Say “Hey Marvi, what is the capital of France?” and pause. Listening ends
+when you leave Voice. [Mac setup and limits](docs/phases/macos.md) ·
+[Native Mac roadmap and UI work](docs/MACOS-ROADMAP.md)
 
 ---
 

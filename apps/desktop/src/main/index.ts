@@ -3455,7 +3455,7 @@ function startApp(): void {
         return false
       }
     })
-    ipcMain.handle('marvi:start-chat-dictation', async (event, language) => {
+    ipcMain.handle('marvi:start-chat-dictation', async (event, language, handsFree) => {
       if (macPreview) {
         if (event.sender !== mainWindow?.webContents || !isMarviPage(event.sender.getURL())) {
           throw new Error('Microphone access requires the Marvi window.')
@@ -3471,7 +3471,10 @@ function startApp(): void {
         const response = await gatewayFetch(`${gateway()}/chat/dictation`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ language: typeof language === 'string' ? language : 'en-US' }),
+          body: JSON.stringify({
+            language: typeof language === 'string' ? language : 'en-US',
+            hands_free: macPreview && handsFree === true
+          }),
           signal: AbortSignal.timeout(180_000)
         })
         if (!response.ok) throw await gatewayFailure(response, 'Dictation could not start')

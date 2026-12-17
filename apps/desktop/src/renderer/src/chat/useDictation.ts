@@ -2,6 +2,11 @@ import { useStore } from '@nanostores/react'
 import { $runtimeState } from '../store/voice-state'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+interface HandsFree {
+  event: (kind: string, text: string) => void
+  closed: () => void
+}
+
 interface Capture {
   id: string
   context: AudioContext
@@ -21,7 +26,7 @@ export function useDictation(
   starting: boolean
   partial: string
   error: string
-  start: () => Promise<void>
+  start: (session?: HandsFree) => Promise<void>
   stop: () => Promise<void>
 } {
   const bounded = Boolean(useStore($runtimeState).components.mac_voice)
@@ -31,6 +36,7 @@ export function useDictation(
   const [level, setLevel] = useState(0)
   const [partial, setPartial] = useState('')
   const [error, setError] = useState('')
+  const continuous = useRef<HandsFree | undefined>(undefined)
   const capture = useRef<Capture | null>(null)
   const generation = useRef(0)
   const queue = useRef<Promise<void>>(Promise.resolve())
@@ -51,6 +57,8 @@ export function useDictation(
 
   const cancel = useCallback(() => {
     generation.current++
+    continuous.current?.closed()
+    continuous.current = undefined
     const current = release()
     if (current) void window.marvi.cancelChatDictation(current.id)
     setStarting(false)
@@ -58,81 +66,99 @@ export function useDictation(
     setPartial('')
   }, [release])
 
-  const start = useCallback(async () => {
-    if (!enabled || active || starting || transcribing) return
-    const turn = ++generation.current
-    setStarting(true)
-    setPartial('')
-    setError('')
-    let id = ''
-    let stream: MediaStream | undefined
-    let context: AudioContext | undefined
-    try {
-      const session = await window.marvi.startChatDictation(navigator.language || 'en-US')
-      if (!session) throw new Error('Speech recognition is unavailable.')
-      id = session.id
-      if (turn !== generation.current) return
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          channelCount: 1,
-          echoCancellation: true,
-          noiseSuppression: false,
-          autoGainControl: false
-        },
-        video: false
-      })
-      if (turn !== generation.current) return
-      context = new AudioContext()
-      await context.resume()
-      if (turn !== generation.current) return
-      const source = context.createMediaStreamSource(stream)
-      const processor = context.createScriptProcessor(4096, 1, 1)
-      source.connect(processor)
-      processor.connect(context.destination)
-      capture.current = { id, context, stream, source, processor }
-      queue.current = Promise.resolve()
-      stream.getAudioTracks()[0]?.addEventListener(
-        'ended',
-        () => {
-          if (turn !== generation.current || !capture.current) return
-          cancel()
-          setError('Microphone disconnected.')
-        },
-        { once: true }
-      )
-      processor.onaudioprocess = (event) => {
-        if (turn !== generation.current || !capture.current) return
-        const samples = event.inputBuffer.getChannelData(0)
-        const pcm = pcm16Base64(samples, event.inputBuffer.sampleRate)
-        const rms = Math.sqrt(samples.reduce((total, x) => total + x * x, 0) / samples.length)
-        setLevel(Math.min(1, rms * 10))
-        queue.current = queue.current
-          .then(async () => {
-            if (turn !== generation.current) return
-            const response = await window.marvi.pushChatDictationAudio(id, pcm)
-            if (turn !== generation.current) return
-            if (!response) throw new Error('Audio could not reach the speech recognizer.')
-            if (response.text) setPartial(response.text)
-          })
-          .catch(() => {
-            if (turn !== generation.current) return
+  const start = useCallback(
+    async (sessionMode?: HandsFree) => {
+      if (!enabled || active || starting || transcribing) return
+      continuous.current = sessionMode
+      const turn = ++generation.current
+      setStarting(true)
+      setPartial('')
+      setError('')
+      let id = ''
+      let stream: MediaStream | undefined
+      let context: AudioContext | undefined
+      try {
+        const session = await window.marvi.startChatDictation(
+          navigator.language || 'en-US',
+          Boolean(sessionMode)
+        )
+        if (!session) throw new Error('Speech recognition is unavailable.')
+        id = session.id
+        if (turn !== generation.current) return
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            echoCancellation: true,
+            noiseSuppression: Boolean(sessionMode),
+            autoGainControl: false
+          },
+          video: false
+        })
+        if (turn !== generation.current) return
+        context = new AudioContext()
+        await context.resume()
+        if (turn !== generation.current) return
+        const source = context.createMediaStreamSource(stream)
+        const processor = context.createScriptProcessor(4096, 1, 1)
+        source.connect(processor)
+        processor.connect(context.destination)
+        capture.current = { id, context, stream, source, processor }
+        queue.current = Promise.resolve()
+        stream.getAudioTracks()[0]?.addEventListener(
+          'ended',
+          () => {
+            if (turn !== generation.current || !capture.current) return
             cancel()
-            setError('Dictation stopped. Check the microphone and try again.')
-          })
+            setError('Microphone disconnected.')
+          },
+          { once: true }
+        )
+        let backlog = 0
+        processor.onaudioprocess = (event) => {
+          if (turn !== generation.current || !capture.current) return
+          const samples = event.inputBuffer.getChannelData(0)
+          if (sessionMode && ++backlog * samples.length > event.inputBuffer.sampleRate * 10) {
+            cancel()
+            setError('Recognition fell behind. Restart hands-free listening.')
+            return
+          }
+          const pcm = pcm16Base64(samples, event.inputBuffer.sampleRate)
+          const rms = Math.sqrt(samples.reduce((total, x) => total + x * x, 0) / samples.length)
+          setLevel(Math.min(1, rms * 10))
+          queue.current = queue.current
+            .then(async () => {
+              if (turn !== generation.current) return
+              const response = await window.marvi.pushChatDictationAudio(id, pcm)
+              if (turn !== generation.current) return
+              if (!response) throw new Error('Audio could not reach the speech recognizer.')
+              if (sessionMode) {
+                backlog--
+                sessionMode.event(response.kind, response.text)
+              } else if (response.text) setPartial(response.text)
+            })
+            .catch(() => {
+              if (turn !== generation.current) return
+              cancel()
+              setError('Dictation stopped. Check the microphone and try again.')
+            })
+        }
+        setActive(true)
+      } catch (reason) {
+        if (turn === generation.current) {
+          cancel()
+          setError(reason instanceof Error ? reason.message : 'Microphone access failed.')
+        }
+      } finally {
+        if (capture.current?.id !== id) {
+          stream?.getTracks().forEach((track) => track.stop())
+          if (context) void context.close()
+          if (id) void window.marvi.cancelChatDictation(id)
+        }
+        if (turn === generation.current) setStarting(false)
       }
-      setActive(true)
-    } catch (reason) {
-      if (turn === generation.current)
-        setError(reason instanceof Error ? reason.message : 'Microphone access failed.')
-    } finally {
-      if (capture.current?.id !== id) {
-        stream?.getTracks().forEach((track) => track.stop())
-        if (context) void context.close()
-        if (id) void window.marvi.cancelChatDictation(id)
-      }
-      if (turn === generation.current) setStarting(false)
-    }
-  }, [active, cancel, enabled, starting, transcribing])
+    },
+    [active, cancel, enabled, starting, transcribing]
+  )
 
   const stop = useCallback(async () => {
     const turn = generation.current
@@ -179,7 +205,7 @@ export function useDictation(
   }, [enabled, cancel])
 
   useEffect(() => {
-    if (!active || !bounded) return
+    if (!active || !bounded || continuous.current) return
     const timer = setTimeout(() => {
       cancel()
       setError('Recording stopped at 30 seconds. Try a shorter message.')

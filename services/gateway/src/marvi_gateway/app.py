@@ -555,6 +555,7 @@ class ChatAttachmentUpload(BaseModel):
 
 
 class ChatDictationStart(BaseModel):
+    hands_free: bool = False
     language: str = "en-US"
 
 
@@ -2815,7 +2816,7 @@ def create_app(
     async def chat_dictation_start(body: ChatDictationStart) -> dict[str, Any]:
         require_voice_available()
         try:
-            identifier = await anyio.to_thread.run_sync(dictation.start, body.language)
+            identifier = await anyio.to_thread.run_sync(dictation.start, body.language, body.hands_free)
             return {"id": identifier, "available": True}
         except DictationError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc

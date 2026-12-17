@@ -7,6 +7,13 @@ redirects. The private listener guards Chat, runtime, model and provider routes.
 The same listener authenticates dictation and speech. The Mac worker buffers
 16 kHz mono PCM in memory and passes WAV to whisper-cli on finish. The renderer
 streams a normal Chat turn, then requests interruptible speech via /usr/bin/say.
+An explicit hands_free flag starts WebRTC VAD in the Mac dictation worker.
+It retains 300 ms of recent audio for speech onset, reports speech after
+nine voiced frames and sends a local utterance event after silence.
+The Voice view manages the opt-in session, checks the leading wake phrase,
+keeps control commands local, cancels the previous Chat turn or system voice
+on speech onset, and ignores stale replies by generation. Queued capture is
+limited to ten seconds when recognition lags. Windows room behavior is unchanged.
 The mac_voice component reports readiness independently of the room worker.
 The Mac profile skips Windows service discovery, agent tools, background
 plugins and browser automation. The optional MLX launcher owns the model server.

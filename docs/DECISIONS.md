@@ -567,3 +567,13 @@ during playback and lets the user discard audio before sending text. Reuse
 the private Gateway and Chat provider selection. Bundle multilingual Whisper
 with Metal support for local recognition and use interruptible system speech.
 Keep the Windows room worker independent.
+
+## ADR-032 — Offer opt-in foreground hands-free voice on Apple Silicon
+
+Reuse local Whisper for a leading wake phrase and WebRTC VAD for speech
+boundaries. This avoids an additional wake model but requires transcribing
+nearby speech locally and waiting for a pause. Keep the mic visibly active
+and release it when leaving Voice. During the 15-second follow-up window,
+speech can reach the selected provider without another wake phrase. Stop
+generation or playback on speech onset to allow immediate interruption.
+Leave background listening disabled pending native controls and acoustic tests.

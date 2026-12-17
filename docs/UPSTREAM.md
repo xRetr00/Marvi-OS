@@ -12,6 +12,15 @@
   revision 8b403126fc14f14cfc99bb4cfa72ecbc129ea677, Apache-2.0. Update the
   launcher pins and repeat the real composer test. Neither ships in the ZIP.
 
+## Mac hands-free listening — 2026-12-17
+
+[webrtcvad-wheels](https://github.com/daanzu/py-webrtcvad-wheels) 2.0.14
+ships the unmodified Python wrapper (MIT) and WebRTC VAD (BSD-3-Clause).
+The arm64 Mac requirements file pins the wheel separately from the shared
+workspace. Its dist-info LICENSE ships with the Python runtime. Marvi supplies
+PCM framing, thresholds and wake policy. Update the pin, rerun setup and the
+Mac voice smoke, then verify the bundled extension and license.
+
 ## macOS voice — 2026-12-17
 
 - [whisper.cpp](https://github.com/ggml-org/whisper.cpp) v1.8.3 (MIT),

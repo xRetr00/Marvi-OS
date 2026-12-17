@@ -25,7 +25,7 @@ def available() -> bool:
     return CLI.is_file() and MODEL.is_file() and SAY.is_file()
 
 
-def transcribe(pcm: bytes) -> str:
+def transcribe(pcm: bytes, *, hands_free: bool = False) -> str:
     # Whisper sometimes invents words on silence. Reject empty input locally.
     if len(pcm) < RATE // 2 or max(map(abs, array("h", pcm))) < 100:
         return ""
@@ -33,8 +33,11 @@ def transcribe(pcm: bytes) -> str:
     with wave.open(audio, "wb") as wav:
         wav.setparams((1, 2, RATE, 0, "NONE", ""))
         wav.writeframes(pcm)
+    # The short name alone is often decoded as "Marvin". Supply vocabulary
+    # context without relaxing the wake check to accept a different name.
+    context = ["--prompt", "Marvi."] if hands_free else []
     result = subprocess.run(
-        [CLI, "-m", MODEL, "-l", "auto", "-nt", "-np", "-otxt", "-of", "-", "-f", "-"],
+        [CLI, *context, "-m", MODEL, "-l", "auto", "-nt", "-np", "-otxt", "-of", "-", "-f", "-"],
         input=audio.getvalue(),
         capture_output=True,
         check=True,
@@ -43,8 +46,58 @@ def transcribe(pcm: bytes) -> str:
     return " ".join(result.stdout.decode().split())
 
 
+class HandsFree:
+    """Frame WebRTC VAD input independently of the browser's capture rate."""
+
+    FRAME = 640  # 20 ms of 16 kHz PCM16
+
+    def __init__(self):
+        import webrtcvad
+
+        self.vad = webrtcvad.Vad(2)
+        self.pending = bytearray()
+        self.audio = bytearray()
+        self.active = False
+        self.voiced = self.quiet = 0
+
+    def feed(self, pcm: bytes) -> dict:
+        self.pending.extend(pcm)
+        event = {"ok": True, "kind": "partial", "text": ""}
+        while len(self.pending) >= self.FRAME:
+            frame = bytes(self.pending[:self.FRAME])
+            del self.pending[:self.FRAME]
+            if self.vad.is_speech(frame, RATE):
+                self.voiced += 1
+                self.quiet = 0
+            else:
+                self.quiet += 1
+                if self.quiet >= 3:
+                    self.voiced = 0
+            self.audio.extend(frame)
+            if not self.active:
+                del self.audio[:-15 * self.FRAME]  # 300 ms pre-roll
+                if self.voiced >= 9:
+                    self.active = True
+                    event["kind"] = "speech"
+                continue
+            if self.quiet < 35 and len(self.audio) < 30 * RATE * 2:
+                continue
+            # Discard overlong turns instead of sending a truncated command.
+            limited = self.quiet < 35
+            clip = bytes(self.audio[:-25 * self.FRAME])
+            self.audio.clear()
+            self.active = False
+            self.voiced = self.quiet = 0
+            if limited:
+                return {"ok": False, "error": "Recording limit reached."}
+            text = transcribe(clip, hands_free=True)
+            return {"ok": True, "kind": "utterance", "text": text}
+        return event
+
+
 def worker() -> None:
     """Match the existing DictationManager protocol. PCM never goes to disk."""
+    hands_free = HandsFree() if "--hands-free" in sys.argv[3:] else None
     audio = bytearray()
     print('{"ok":true,"kind":"ready"}', flush=True)
     while select.select([sys.stdin], [], [], 45)[0]:
@@ -60,7 +113,15 @@ def worker() -> None:
             else:
                 print(json.dumps({"ok": True, "kind": "final", "text": text}), flush=True)
             return
-        audio.extend(base64.b64decode(message["pcm16"], validate=True))
+        pcm = base64.b64decode(message["pcm16"], validate=True)
+        if hands_free:
+            try:
+                print(json.dumps(hands_free.feed(pcm)), flush=True)
+            except (OSError, subprocess.SubprocessError):
+                print('{"ok":false,"error":"Whisper failed."}', flush=True)
+                return
+            continue
+        audio.extend(pcm)
         if len(audio) > MAX_BYTES:
             print('{"ok":false,"error":"Recording limit reached."}', flush=True)
             return

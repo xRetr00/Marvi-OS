@@ -3,6 +3,7 @@ import { useDictation } from '../chat/useDictation'
 import { markdownToSpeechChunks } from '../chat/speech-text'
 import { VoiceOrb } from '../orb'
 import { AbstractIcon } from './abstract-icon'
+import { repeatsPlayback, voiceCommand } from './mac-wake'
 import './mac-voice.css'
 
 type Phase = 'ready' | 'thinking' | 'speaking'
@@ -14,6 +15,11 @@ export function MacVoice({ unavailable }: { unavailable: string }): React.JSX.El
   const [reply, setReply] = useState('')
   const [failure, setFailure] = useState('')
   const [seconds, setSeconds] = useState(0)
+  const [handsFree, setHandsFree] = useState(false)
+  const [awake, setAwake] = useState(false)
+  const [inSpeech, setInSpeech] = useState(false)
+  const playback = useRef('')
+  const listening = useRef(false)
   const generation = useRef(0)
   const running = useRef<Phase>('ready')
   const unsubscribe = useRef<(() => void) | null>(null)
@@ -73,6 +79,7 @@ export function MacVoice({ unavailable }: { unavailable: string }): React.JSX.El
       setReply(final)
       const speech = markdownToSpeechChunks(final).join(' ')
       if (speech) {
+        playback.current = speech
         setPhase('speaking')
         running.current = 'speaking'
         await window.marvi.readAloud(speech)
@@ -92,26 +99,81 @@ export function MacVoice({ unavailable }: { unavailable: string }): React.JSX.El
 
   const mic = useDictation(answer, !unavailable)
   useEffect(() => {
-    if (!mic.active) return
+    if (!mic.active || handsFree) return
     setSeconds(0)
     const timer = setInterval(() => setSeconds((value) => value + 1), 1000)
     return () => clearInterval(timer)
-  }, [mic.active])
+  }, [mic.active, handsFree])
+
+  const wake = (value: boolean): void => {
+    listening.current = value
+    setAwake(value)
+  }
+
+  // A question can start at the end of the follow-up window. Keep the
+  // conversation open until that utterance or the current reply finishes.
+  useEffect(() => {
+    if (!awake || inSpeech || phase !== 'ready') return
+    const timer = setTimeout(() => wake(false), 15000)
+    return () => clearTimeout(timer)
+  }, [awake, inSpeech, phase])
+
+  function enableHandsFree(): void {
+    setFailure('')
+    setHandsFree(true)
+    let overlap = ''
+    void mic.start({
+      closed() {
+        interrupt()
+        setHandsFree(false)
+        setInSpeech(false)
+        wake(false)
+      },
+      event(kind, text) {
+        if (kind === 'speech') {
+          overlap = running.current === 'speaking' ? playback.current : ''
+          setInSpeech(true)
+          if (listening.current && running.current !== 'ready') interrupt()
+        }
+        if (kind !== 'utterance') return
+        setInSpeech(false)
+        const command = voiceCommand(text, listening.current)
+        if (command.kind === 'off') return mic.cancel()
+        if (command.kind === 'ignore') return
+        wake(command.kind !== 'standby')
+        if (command.kind === 'send' && !repeatsPlayback(command.request, overlap)) {
+          void answer(command.request)
+        }
+      }
+    })
+  }
 
   const busy = phase !== 'ready'
   const working = mic.starting || mic.transcribing
-  const state = mic.active ? 'listening' : mic.transcribing ? 'thinking' : phase
-  const status = mic.active
-    ? `Listening · ${Math.max(0, 30 - seconds)}s left`
-    : mic.starting
-      ? 'Opening microphone…'
-      : mic.transcribing
-        ? 'Transcribing on this Mac…'
-        : phase === 'thinking'
-          ? 'Preparing reply…'
-          : phase === 'speaking'
-            ? 'Speaking'
-            : 'Microphone off'
+  const state =
+    handsFree && busy ? phase : mic.active ? 'listening' : mic.transcribing ? 'thinking' : phase
+  const status =
+    handsFree && mic.active
+      ? inSpeech
+        ? 'Listening…'
+        : phase === 'speaking'
+          ? 'Speaking · Talk to interrupt'
+          : phase === 'thinking'
+            ? 'Thinking · Talk to interrupt'
+            : awake
+              ? 'Listening for a question'
+              : 'Say “Hey Marvi”'
+      : mic.active
+        ? `Listening · ${Math.max(0, 30 - seconds)}s left`
+        : mic.starting
+          ? 'Opening microphone…'
+          : mic.transcribing
+            ? 'Transcribing on this Mac…'
+            : phase === 'thinking'
+              ? 'Preparing reply…'
+              : phase === 'speaking'
+                ? 'Speaking'
+                : 'Microphone off'
   const error = unavailable || mic.error || failure
   return (
     <section className="mac-voice" aria-label="Mac voice">
@@ -134,7 +196,7 @@ export function MacVoice({ unavailable }: { unavailable: string }): React.JSX.El
             {reply}
           </p>
         )}
-        {!heard && !error && (
+        {!heard && !error && !handsFree && (
           <p>
             Speak for up to 30 seconds. Finish to send the transcript to your Chat model and hear
             the reply.
@@ -142,33 +204,60 @@ export function MacVoice({ unavailable }: { unavailable: string }): React.JSX.El
         )}
         {error && <p role="alert">{error}</p>}
       </div>
-      <div className="mac-actions">
-        {busy ? (
-          <button onClick={interrupt}>
-            {phase === 'speaking' ? 'Stop speaking' : 'Cancel reply'}
-          </button>
-        ) : mic.active ? (
-          <>
-            <button onClick={() => void mic.stop()}>
-              <AbstractIcon name="send" size={16} />
-              Finish and send
+      <div className="mac-controls">
+        <p className="mac-hint">
+          {handsFree
+            ? 'Mic on · Pause to send. Ask follow-ups within 15 seconds or say “Stop listening”.'
+            : 'Hands-free listens for “Hey Marvi” here and sends questions to your Chat model. Headphones help prevent echo.'}
+        </p>
+        <div className="mac-actions">
+          {handsFree ? (
+            <>
+              {busy && (
+                <button onClick={interrupt}>
+                  {phase === 'speaking' ? 'Stop speaking' : 'Cancel reply'}
+                </button>
+              )}
+              <button className="mac-cancel" onClick={mic.cancel}>
+                End hands-free
+              </button>
+            </>
+          ) : busy ? (
+            <button onClick={interrupt}>
+              {phase === 'speaking' ? 'Stop speaking' : 'Cancel reply'}
             </button>
-            <button className="mac-cancel" onClick={mic.cancel}>
-              Discard
-            </button>
-          </>
-        ) : (
-          <button
-            disabled={working || Boolean(unavailable)}
-            onClick={() => {
-              setFailure('')
-              void mic.start()
-            }}
-          >
-            <AbstractIcon name="microphone" size={16} />
-            {working ? status : 'Start speaking'}
-          </button>
-        )}
+          ) : mic.active ? (
+            <>
+              <button onClick={() => void mic.stop()}>
+                <AbstractIcon name="send" size={16} />
+                Finish and send
+              </button>
+              <button className="mac-cancel" onClick={mic.cancel}>
+                Discard
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                disabled={working || Boolean(unavailable)}
+                onClick={() => {
+                  setFailure('')
+                  void mic.start()
+                }}
+              >
+                <AbstractIcon name="microphone" size={16} />
+                {working ? status : 'Start speaking'}
+              </button>
+              <button
+                className="mac-cancel"
+                disabled={working || Boolean(unavailable)}
+                onClick={enableHandsFree}
+              >
+                Hands-free
+              </button>
+            </>
+          )}
+        </div>
       </div>
     </section>
   )

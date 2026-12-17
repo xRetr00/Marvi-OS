@@ -128,3 +128,45 @@ def test_mac_speech_interrupt(monkeypatch):
         assert speech.stop()
         assert outcome.result(timeout=3) == {"cancelled": True}
         assert not speech.stop()
+
+
+def test_mac_hands_free(tmp_path):
+    """Reuse one worker across idle audio, wake phrase and follow-up speech."""
+    import base64
+    import wave
+
+    import pytest
+
+    from marvi_gateway.mac_voice import SAY, available
+
+    if sys.platform != "darwin" or not available():
+        pytest.skip("requires macOS and npm run setup:mac")
+    with gateway() as client:
+        url = "/chat/dictation"
+        session = client.post(url, json={"hands_free": True}).json()["id"]
+        path = f"{url}/{session}"
+
+        def feed(audio):
+            events = []
+            for offset in range(0, len(audio), 2730):
+                pcm = base64.b64encode(audio[offset:offset + 2730]).decode()
+                response = client.post(f"{path}/audio", json={"pcm16": pcm}, timeout=30)
+                assert response.is_success
+                event = response.json()
+                if event["kind"] != "partial":
+                    events.append(event)
+            return events
+
+        assert feed(bytes(32000)) == []
+        for i, phrase in enumerate(["Hey Marvi", "What is the capital of France?"]):
+            clip = tmp_path / f"{i}.wav"
+            subprocess.run(
+                [SAY, "-v", "Samantha", "-r", "155", "-o", clip, "--data-format=LEI16@16000", phrase],
+                check=True,
+            )
+            with wave.open(str(clip)) as wav:
+                events = feed(wav.readframes(wav.getnframes()) + bytes(48000))
+            assert [event["kind"] for event in events] == ["speech", "utterance"]
+            assert ("hey marv" if i == 0 else "capital of france") in events[-1]["text"].lower()
+        assert client.delete(path).json()["cancelled"]
+        assert client.post(path + "/audio", json={"pcm16": "AAAAAA=="}).status_code == 400

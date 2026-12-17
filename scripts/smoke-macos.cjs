@@ -25,12 +25,22 @@ if (voice) {
     '--data-format=LEI16@16000',
     'What is the capital of France?'
   ])
+  for (const [file, phrase] of [
+    ['wake', 'Hey Marvi'],
+    ['off', 'Stop listening'],
+    ['combined', 'Hey Marvi, what is the capital of France?']
+  ]) {
+    execFileSync('/usr/bin/say', [
+      '-v', 'Samantha', '-r', '155', '-o', join(home, file + '.wav'),
+      '--data-format=LEI16@16000', phrase
+    ])
+  }
   app.commandLine.appendSwitch('use-fake-device-for-media-stream')
   app.commandLine.appendSwitch('use-fake-ui-for-media-stream')
 }
 app.setPath('userData', home)
 app.on('quit', () => rmSync(home, { recursive: true, force: true }))
-setTimeout(() => app.exit(1), 90000)
+setTimeout(() => app.exit(1), 150000)
 require('../apps/desktop/out/main/index.js')
 
 async function check() {
@@ -73,7 +83,7 @@ async function check() {
               if (error) throw new Error(error.innerText)
               await wait(100)
             }
-            throw new Error('Timeout: ' + document.body.innerText.slice(-500))
+            throw new Error('Timeout: ' + fn.toString() + ' ' + document.querySelector('.mac-voice')?.innerText)
           }
           const button = text => Array.from(document.querySelectorAll('.mac-actions button')).find(el => el.textContent.trim() === text)
           const nav = () => Array.from(document.querySelectorAll('.nav-item')).find(el => el.querySelector('.nav-label')?.textContent === 'Voice')
@@ -85,18 +95,29 @@ async function check() {
           const context = new AudioContext()
           const wav = Uint8Array.from(atob('${readFileSync(join(home, 'question.wav')).toString('base64')}'), c => c.charCodeAt(0))
           const question = await context.decodeAudioData(wav.buffer)
+          const clips = {}
+          for (const [key, data] of Object.entries(${JSON.stringify(Object.fromEntries(
+            ['wake', 'off', 'combined'].map(name => [name, readFileSync(join(home, name + '.wav')).toString('base64')])
+          ))})) {
+            clips[key] = await context.decodeAudioData(Uint8Array.from(atob(data), c => c.charCodeAt(0)).buffer)
+          }
           let tracks = []
+          let sink
+          let manual = true
+          const feed = buffer => {
+            const source = context.createBufferSource()
+            source.buffer = buffer
+            source.connect(sink)
+            source.start(context.currentTime + 0.1)
+          }
           media.getUserMedia = async options => {
             const stream = await get(options)
             stream.getTracks().forEach(t => t.stop())
             // The macOS Chromium audio sandbox cannot open arbitrary fixture files.
             // Feed the decoded question into a live MediaStream without loudspeaker output.
             await context.resume()
-            const audio = context.createBufferSource()
-            audio.buffer = question
-            const sink = context.createMediaStreamDestination()
-            audio.connect(sink)
-            audio.start(context.currentTime + 0.25)
+            sink = context.createMediaStreamDestination()
+            if (manual) feed(question)
             tracks = sink.stream.getAudioTracks()
             return sink.stream
           }
@@ -112,10 +133,46 @@ async function check() {
           await until(() => button('Discard'))
           button('Discard').click()
           await until(() => button('Start speaking'))
+          const discarded = tracks[0].readyState === 'ended'
+          manual = false
+          const signal = text => document.querySelector('.mac-signal')?.textContent.includes(text)
+          const history = async () => (await window.marvi.getChat()).messages.length
+          const before = await history()
+          button('Hands-free').click()
+          await until(() => signal('Hey Marvi'))
+          feed(question)
+          await until(() => signal('Listening…'))
+          await until(() => signal('Hey Marvi'))
+          const ignored = (await history()) === before
+          feed(clips.wake)
+          await until(() => signal('Listening for a question'))
+          feed(question)
+          await until(() => button('Stop speaking'))
+          const start = performance.now()
+          feed(question)
+          await until(() => signal('Listening…') && !button('Stop speaking'))
+          const interruptedMs = Math.round(performance.now() - start)
+          await until(() => button('Stop speaking'))
+          await until(() => signal('Listening for a question'))
+          const turns = (await history()) - before
+          await until(() => signal('Hey Marvi'))
+          feed(clips.combined)
+          await until(() => button('Stop speaking'))
+          feed(clips.off)
+          await until(() => button('Hands-free'))
+          const closed = tracks[0].readyState === 'ended'
+          button('Hands-free').click()
+          await until(() => signal('Hey Marvi'))
+          button('End hands-free').click()
+          await until(() => button('Hands-free'))
+          const ended = tracks[0].readyState === 'ended'
           await context.close()
-          return {released, discarded:tracks[0].readyState === 'ended', transcript}
+          return {released, discarded, transcript, ignored, interruptedMs, turns, closed, ended}
         })()`)
         console.log(result)
+        assert.ok(result.ignored && result.closed && result.ended)
+        assert.equal(result.turns, 4)
+        assert.ok(result.interruptedMs < 1500)
         assert.ok(result.released && result.discarded)
         assert.match(result.transcript, /capital of france/i)
         assert.match(result.transcript, /paris/i)

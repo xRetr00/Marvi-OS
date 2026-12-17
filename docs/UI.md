@@ -9,6 +9,13 @@ work area below the menu bar. Chat uses the existing composer and thread list.
 Voice shows microphone level, remaining recording time, transcript and reply.
 Start speaking requests microphone permission. Finish and send or Discard
 releases capture. Generation and playback have separate stop controls.
+Voice also offers Hands-free. The orb area shows wake standby, speech input,
+thinking or speaking, with a talk-to-interrupt hint. Transcript and reply
+stay visible between turns. The microphone hint and End hands-free button
+remain visible while armed. Closing or leaving Voice ends capture. Overview
+labels the Mac input “Voice input” for both modes. See the [Mac roadmap](MACOS-ROADMAP.md)
+for the remaining settings, Island, onboarding and accessibility changes.
+
 The Gateway reports ready while unsupported components remain offline.
 Overall status is degraded until the other components are available.
 

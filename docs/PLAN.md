@@ -2,8 +2,10 @@
 
 The [macOS preview](phases/macos.md) supports local streaming Chat and
 persistent threads through the Python Gateway, microphone dictation, local
-Whisper recognition and spoken replies. Next, verify microphone permissions,
-device switching, provider setup and startup recovery on additional Macs.
+Whisper recognition, spoken replies and optional hands-free turns. The
+[native Mac roadmap](MACOS-ROADMAP.md) tracks completed features, remaining
+UI changes, hardware acceptance, platform integrations and distribution.
+Audio reliability and permissions come next.
 
 2026-09-09: The user reports browser acceptance and authorizes computer use.
 Continuation validates native app control, password-field redaction and worker

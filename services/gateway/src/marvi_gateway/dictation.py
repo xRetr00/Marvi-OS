@@ -170,14 +170,17 @@ class DictationManager:
     def available(self) -> bool:
         return self.enabled() and bool(worker_command()) and bool(engine())
 
-    def start(self, language: str = "en-US") -> str:
+    def start(self, language: str = "en-US", hands_free: bool = False) -> str:
         with self._lock:
             self._expire()
             if not self.available():
                 raise DictationError("the installed Marvi speech-to-text runtime is unavailable")
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            command = [*worker_command(), language, engine()]
+            if hands_free and engine() == "whisper-metal":
+                command.append("--hands-free")
             process = self._popen(
-                [*worker_command(), language, engine()],
+                command,
                 cwd=REPO_ROOT,
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,

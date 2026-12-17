@@ -244,7 +244,7 @@ export interface MarviDesktopApi {
   cancelChat: () => Promise<boolean>
   onChatDelta: (listener: (event: Record<string, unknown>) => void) => () => void
   clearChat: (threadId?: string) => Promise<boolean>
-  startChatDictation: (language?: string) => Promise<{ id: string } | null>
+  startChatDictation: (language?: string, handsFree?: boolean) => Promise<{ id: string } | null>
   pushChatDictationAudio: (
     id: string,
     pcm16: string

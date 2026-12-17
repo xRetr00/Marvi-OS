@@ -1,5 +1,16 @@
 # Implementation Log
 
+## 2026-12-17 — Hands-free Mac conversations
+
+- Added opt-in foreground listening, a local “Hey Marvi” check, WebRTC
+  silence detection, interruption, follow-ups and spoken shutdown. Added
+  the Voice controls, microphone notice and updated Overview input label.
+- [Verification](phases/macos.md) passed with 631 desktop tests, 256 focused
+  Gateway tests and the synthetic Electron interaction. Lint reported 110
+  warnings and zero errors. Hardware audio acceptance remains open.
+- Added the [native macOS roadmap](MACOS-ROADMAP.md) covering remaining
+  audio, UI, platform and release milestones.
+
 ## 2026-12-17 — Apple Silicon Voice
 
 - Added microphone input, Metal-accelerated local Whisper, Chat dictation
