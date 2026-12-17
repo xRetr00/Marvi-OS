@@ -116,6 +116,11 @@ import type {
   WorkspacePolicy
 } from '../shared/runtime'
 
+// The Mac preview runs the two desktop surfaces without a local service stack.
+const macPreview = process.platform === 'darwin'
+const updateDirectory = (): string =>
+  macPreview ? stateDir() : updateStateDir(process.env['LOCALAPPDATA'])
+
 let mainWindow: BrowserWindow | null = null
 let browserHost: BrowserHost | null = null
 let browserHostPoll: ReturnType<typeof setInterval> | null = null
@@ -453,6 +458,7 @@ function normaliseUsagePage(body: unknown): UsagePage | null {
 }
 
 function gateway(): string {
+  if (macPreview) throw new Error('Gateway unavailable in the macOS desktop preview')
   return gatewayUrl(repoRoot)
 }
 
@@ -657,6 +663,11 @@ async function startVoiceStack(): Promise<void> {
   // than being the one thing nothing wrote down.
   configureLogging(logsDir())
   installCatchers()
+  if (macPreview) {
+    desktop.info('macOS desktop preview, local services disabled')
+    runtimeStatus = offlineRuntime(app.getVersion())
+    return
+  }
   desktop.info('starting the voice stack')
   // Externally managed Gateways need the same authenticated bridge as children.
   publishLocalToken()
@@ -956,6 +967,7 @@ async function wakeAutostart(
   device = ''
 ): Promise<{ autostart: boolean; running: boolean }> {
   const fallback = { autostart: false, running: false }
+  if (macPreview) return fallback
   const listener = wakeHostPath()
   if (!existsSync(listener)) return fallback
 
@@ -1147,12 +1159,14 @@ function createMainWindow(): BrowserWindow {
     autoHideMenuBar: true,
     // Hidden titlebar: the renderer owns the 34px surface and
     // Electron paints the native Windows controls into its right edge.
-    titleBarStyle: 'hidden',
-    titleBarOverlay: {
-      color: 'rgba(1, 0, 0, 0)',
-      height: 34,
-      symbolColor: '#b8bcc4'
-    },
+    titleBarStyle: macPreview ? 'default' : 'hidden',
+    titleBarOverlay: macPreview
+      ? false
+      : {
+          color: 'rgba(1, 0, 0, 0)',
+          height: 34,
+          symbolColor: '#b8bcc4'
+        },
     backgroundColor: '#050607',
     opacity: windowOpacity(),
     title: 'Marvi OS',
@@ -1513,7 +1527,8 @@ function previewAssistantState(state: AssistantState): void {
 }
 
 function createTray(): Tray {
-  const instance = new Tray(nativeImage.createFromPath(trayIcon))
+  const image = nativeImage.createFromPath(trayIcon)
+  const instance = new Tray(macPreview ? image.resize({ width: 18, height: 18 }) : image)
   instance.setToolTip('Marvi OS')
   refreshTrayMenu(instance)
   instance.on('double-click', showMainWindow)
@@ -1526,6 +1541,7 @@ function refreshTrayMenu(instance = tray): void {
     Menu.buildFromTemplate([
       { label: 'Open Marvi OS', click: showMainWindow },
       {
+        visible: !macPreview,
         label: petPreferences.enabled ? 'Hide Desktop Pet' : 'Show Desktop Pet',
         click: () => setPetEnabled(!petPreferences.enabled)
       },
@@ -1561,7 +1577,7 @@ let launchedByWake = process.argv.includes(WAKE_FLAG)
 function requestApplicationUpdate(): boolean {
   const root = findRepoRoot()
   if (!root) return false
-  const updateDir = updateStateDir(process.env['LOCALAPPDATA'])
+  const updateDir = updateDirectory()
   const started = startUpdate(
     {
       installRoot: root,
@@ -1585,6 +1601,61 @@ function requestWakeJoin(): void {
     mainWindow.focus()
     mainWindow.webContents.send('marvi:wake-join')
   }
+}
+
+function startBrowserHost(): void {
+  browserHost = new BrowserHost(
+    join(stateDir(), 'browser'),
+    () => {
+      showMainWindow()
+      mainWindow?.webContents.send('marvi:browser-reveal')
+    },
+    (method, error) => {
+      const name = /^[A-Za-z]+\.[A-Za-z0-9]+$/.test(method) ? method : 'invalid'
+      desktop.warn(
+        `Browser protocol failed: method=${name} error_type=${error instanceof Error ? error.name : 'unknown'}`
+      )
+    },
+    async (id) => {
+      const status = (await gatewayJson('/browser')) as {
+        sessions?: { id: string; revision: number; state: string }[]
+      } | null
+      const current = status?.sessions?.find((s) => s.id === id)
+      if (!current) throw new Error('Browser session unavailable')
+      if (current.state === 'private') return
+      const result = (await gatewayJson(
+        `/browser/${id}/control`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ revision: current.revision, command: 'private' })
+        },
+        65000
+      )) as { state?: string } | null
+      if (result?.state !== 'private') throw new Error('Private input was not acknowledged')
+    }
+  )
+  void browserHost
+    .start()
+    .then(() => {
+      const register = async (): Promise<void> => {
+        try {
+          await fetch(`${gateway()}/browser/host`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...localHeaders() },
+            body: JSON.stringify({ endpoint: browserHost?.endpoint, token: browserHost?.token }),
+            signal: AbortSignal.timeout(3000)
+          })
+        } catch {
+          /* Gateway may still be starting. */
+        }
+      }
+      void register()
+      browserHostPoll = setInterval(() => {
+        void register()
+      }, 3000)
+    })
+    .catch(() => desktop.warn('Embedded browser host could not start'))
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -1611,63 +1682,14 @@ if (!app.requestSingleInstanceLock()) {
 function startApp(): void {
   app.whenReady().then(() => {
     app.setAppUserModelId('ai.neuretro.marvi-os')
-    browserHost = new BrowserHost(
-      join(stateDir(), 'browser'),
-      () => {
-        showMainWindow()
-        mainWindow?.webContents.send('marvi:browser-reveal')
-      },
-      (method, error) => {
-        const name = /^[A-Za-z]+\.[A-Za-z0-9]+$/.test(method) ? method : 'invalid'
-        desktop.warn(
-          `Browser protocol failed: method=${name} error_type=${error instanceof Error ? error.name : 'unknown'}`
-        )
-      },
-      async (id) => {
-        const status = (await gatewayJson('/browser')) as {
-          sessions?: { id: string; revision: number; state: string }[]
-        } | null
-        const current = status?.sessions?.find((s) => s.id === id)
-        if (!current) throw new Error('Browser session unavailable')
-        if (current.state === 'private') return
-        const result = (await gatewayJson(
-          `/browser/${id}/control`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ revision: current.revision, command: 'private' })
-          },
-          65000
-        )) as { state?: string } | null
-        if (result?.state !== 'private') throw new Error('Private input was not acknowledged')
-      }
-    )
-    void browserHost
-      .start()
-      .then(() => {
-        const register = async (): Promise<void> => {
-          try {
-            await fetch(`${gateway()}/browser/host`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', ...localHeaders() },
-              body: JSON.stringify({ endpoint: browserHost?.endpoint, token: browserHost?.token }),
-              signal: AbortSignal.timeout(3000)
-            })
-          } catch {
-            /* Gateway may still be starting. */
-          }
-        }
-        void register()
-        browserHostPoll = setInterval(() => {
-          void register()
-        }, 3000)
-      })
-      .catch(() => desktop.warn('Embedded browser host could not start'))
+    if (!macPreview) startBrowserHost()
     // `marvi update` launches the packaged executable with this private flag.
     // Hand off before starting services or creating windows when Marvi was
     // closed; an existing instance reaches the branch above instead.
     if (requestsUpdate(process.argv) && requestApplicationUpdate()) return
-    petPreferences = loadPetPreferences()
+    petPreferences = macPreview
+      ? { ...DEFAULT_PET_PREFERENCES, enabled: false }
+      : loadPetPreferences()
 
     // Marvi's own pages may use the microphone; nothing else may, and no page
     // gets anything else. There was no handler at all, which leaves the
@@ -1693,7 +1715,7 @@ function startApp(): void {
     // back, and do the same after any unexpected whole-process exit. The Run
     // key remains the user's authority: an intentionally disabled listener is
     // never started here.
-    startWakeWatchdog()
+    if (!macPreview) startWakeWatchdog()
 
     ipcMain.handle('marvi:get-version', () => app.getVersion())
     ipcMain.handle('marvi:get-build-info', () => ({
@@ -1702,7 +1724,7 @@ function startApp(): void {
       buildTime: process.env['MARVI_BUILD_TIME'] ?? 'development',
       platform: process.platform,
       arch: process.arch,
-      updateChannel: getUpdateChannel(updateStateDir(process.env['LOCALAPPDATA']))
+      updateChannel: getUpdateChannel(updateDirectory())
     }))
     ipcMain.handle('marvi:get-runtime', () => runtimeStatus)
     ipcMain.handle('marvi:get-voice-session', async () => {
@@ -1846,6 +1868,7 @@ function startApp(): void {
     ipcMain.handle('marvi:get-pet-preferences', () => petPreferences)
     ipcMain.handle('marvi:set-pet-preferences', (event, value) => {
       if (!mainWindow || event.sender !== mainWindow.webContents) return petPreferences
+      if (macPreview) return petPreferences
       const previous = petPreferences
       const next = normalizePetPreferences(value)
       const displayExists =
@@ -1975,7 +1998,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:get-update-status', () => {
       const root = findRepoRoot() ?? ''
-      const stateDir = updateStateDir(process.env['LOCALAPPDATA'])
+      const stateDir = updateDirectory()
       const bootstrap = resolveBootstrap(stateDir)
       return {
         supported: canUpdate(root, bootstrap),
@@ -1984,21 +2007,17 @@ function startApp(): void {
         root
       }
     })
-    ipcMain.handle('marvi:consume-update-result', () =>
-      consumeUpdateResult(updateStateDir(process.env['LOCALAPPDATA']))
-    )
-    ipcMain.handle('marvi:get-update-channel', () =>
-      getUpdateChannel(updateStateDir(process.env['LOCALAPPDATA']))
-    )
+    ipcMain.handle('marvi:consume-update-result', () => consumeUpdateResult(updateDirectory()))
+    ipcMain.handle('marvi:get-update-channel', () => getUpdateChannel(updateDirectory()))
     ipcMain.handle('marvi:set-update-channel', (_event, channel) => {
       if (channel !== 'release' && channel !== 'nightly') {
-        return getUpdateChannel(updateStateDir(process.env['LOCALAPPDATA']))
+        return getUpdateChannel(updateDirectory())
       }
-      return setUpdateChannel(updateStateDir(process.env['LOCALAPPDATA']), channel)
+      return setUpdateChannel(updateDirectory(), channel)
     })
     ipcMain.handle('marvi:check-update', async () => {
       const root = findRepoRoot()
-      const stateDir = updateStateDir(process.env['LOCALAPPDATA'])
+      const stateDir = updateDirectory()
       const channel = getUpdateChannel(stateDir)
       const bootstrap = resolveBootstrap(stateDir)
       if (!root || !bootstrap || !canUpdate(root, bootstrap)) {
@@ -2556,7 +2575,7 @@ function startApp(): void {
     ipcMain.handle('marvi:refresh-location', (event) => {
       locationSender(event)
       if (!mainWindow?.isFocused()) throw new Error('Open Marvi to allow Windows location access.')
-      return locationHost.refresh(true)
+      return macPreview ? null : locationHost.refresh(true)
     })
     ipcMain.handle('marvi:search-places', (event, query) => {
       locationSender(event)
@@ -2688,7 +2707,11 @@ function startApp(): void {
       if (!response.ok) throw await gatewayFailure(response, 'Browser request failed')
       return response.json()
     }
-    ipcMain.handle('marvi:get-browser', () => browserRequest(''))
+    ipcMain.handle('marvi:get-browser', () =>
+      macPreview
+        ? { available: false, driver: '', private_input: false, profiles: [], sessions: [] }
+        : browserRequest('')
+    )
     ipcMain.handle('marvi:get-computer', (_event, after?: number) =>
       gatewayJson(
         Number.isSafeInteger(after) && (after as number) >= 0
@@ -4277,14 +4300,16 @@ function startApp(): void {
         })
       }
     )
-    locationHost.start()
-    powerMonitor.on('resume', () => locationHost.resume())
-    startPetCursorPolling()
-    const repositionPet = (): void => syncPetWindow()
-    screen.on('display-added', repositionPet)
-    screen.on('display-removed', repositionPet)
-    screen.on('display-metrics-changed', repositionPet)
-    startGatewayPolling()
+    if (!macPreview) {
+      locationHost.start()
+      powerMonitor.on('resume', () => locationHost.resume())
+      startPetCursorPolling()
+      const repositionPet = (): void => syncPetWindow()
+      screen.on('display-added', repositionPet)
+      screen.on('display-removed', repositionPet)
+      screen.on('display-metrics-changed', repositionPet)
+      startGatewayPolling()
+    }
 
     app.on('activate', showMainWindow)
   })
@@ -4340,7 +4365,7 @@ app.on('before-quit', (event) => {
   // having done. The reverse order leaves children alive with a record saying
   // they are owned by a desktop that no longer exists -- which is the state
   // this whole mechanism exists to prevent.
-  ownership.clear(stateDir())
+  if (runtimeRecord) ownership.clear(stateDir())
   runtimeRecord = null
   // Synchronous: Electron does not await anything here, and a promise would
   // be abandoned mid-kill.

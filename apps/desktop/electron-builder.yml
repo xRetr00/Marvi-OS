@@ -3,6 +3,7 @@ productName: Marvi OS
 directories:
   buildResources: build
 files:
+  - '!dist/**'
   - '!**/.vscode/*'
   - '!src/*'
   - '!electron.vite.config.{js,ts,mjs,cjs}'
@@ -11,21 +12,21 @@ files:
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
 asarUnpack:
   - resources/**
-extraResources:
-  - from: ../location-host/target/release/marvi-location-host.exe
-    to: location-host/marvi-location-host.exe
-  - from: ../pet-host/target/release/marvi-pet-host.exe
-    to: pet-host/marvi-pet-host.exe
-  - from: src/renderer/src/assets/pet/marvi/spritesheet.webp
-    to: pet-host/spritesheet.webp
-  # The wake listener and the three models it runs. Shipped rather than
-  # downloaded: it has to work at first login, before anybody has opened
-  # Settings, and 2.5MB is not worth a setup step.
-  - from: ../wake-host/target/release/marvi-wake-host.exe
-    to: wake-host/marvi-wake-host.exe
-  - from: ../wake-host/models
-    to: wake-host/models
 win:
+  extraResources:
+    - from: ../location-host/target/release/marvi-location-host.exe
+      to: location-host/marvi-location-host.exe
+    - from: ../pet-host/target/release/marvi-pet-host.exe
+      to: pet-host/marvi-pet-host.exe
+    - from: src/renderer/src/assets/pet/marvi/spritesheet.webp
+      to: pet-host/spritesheet.webp
+    # The wake listener and the three models it runs. Shipped rather than
+    # downloaded: it has to work at first login, before anybody has opened
+    # Settings, and 2.5MB is not worth a setup step.
+    - from: ../wake-host/target/release/marvi-wake-host.exe
+      to: wake-host/marvi-wake-host.exe
+    - from: ../wake-host/models
+      to: wake-host/models
   executableName: Marvi-OS
   icon: icon.ico
 nsis:
@@ -34,12 +35,15 @@ nsis:
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
 mac:
+  icon: icon.png
+  identity: '-'
+  hardenedRuntime: false
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
-    - NSCameraUsageDescription: Application requests access to the device's camera.
-    - NSMicrophoneUsageDescription: Application requests access to the device's microphone.
-    - NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
-    - NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
+    NSCameraUsageDescription: Application requests access to the device's camera.
+    NSMicrophoneUsageDescription: Application requests access to the device's microphone.
+    NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
+    NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
   notarize: false
 dmg:
   artifactName: ${name}-${version}.${ext}

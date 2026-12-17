@@ -17,6 +17,11 @@
   <a href="#start-with-marvi">Get started</a>
 </p>
 
+**macOS developer preview** — The control center and Dynamic Island can run
+offline on Apple Silicon. With Node 24 and npm 11, run `npm ci` followed by
+`npm run dev` from the repository root. Use `npm run build:mac` for a local
+app bundle. [Build instructions and limitations](docs/phases/macos.md)
+
 ---
 
 ## Meet an assistant that lives with your day

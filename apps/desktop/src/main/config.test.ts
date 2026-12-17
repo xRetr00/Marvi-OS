@@ -1,5 +1,5 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -32,6 +32,13 @@ afterEach(() => {
 })
 
 describe('state layout', () => {
+  it('uses Application Support on macOS and respects an explicit home', () => {
+    expect(stateDir('darwin')).toBe(home)
+    delete process.env['MARVI_HOME']
+    expect(stateDir('darwin')).toBe(join(homedir(), 'Library', 'Application Support', 'Marvi-OS'))
+    expect(stateDir('win32')).toBe(join(process.env['LOCALAPPDATA'] ?? '', 'Marvi-OS'))
+  })
+
   it('puts the logs under the one state directory', () => {
     // The regression: this file hardcoded 'Marvi OS' with a space while
     // everything else used 'Marvi-OS', so a running Marvi wrote its logs into

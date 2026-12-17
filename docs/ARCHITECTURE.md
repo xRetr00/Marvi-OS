@@ -1,5 +1,10 @@
 # Architecture
 
+On macOS the [desktop preview](phases/macos.md) runs the Electron shell
+offline. Main owns the menu bar, windows and local preferences. It skips the
+browser host, service supervision, Gateway polling and Windows native helpers.
+The preview writes no Gateway token and claims no service processes.
+
 Multi-step work runs in Gateway-owned sub-agents (ADR-028,
 [Phase 16](phases/16-sub-agents.md)). `delegate` starts a background job and
 answers at once; Harvi (code), Jarvi (desktop), Talos (browser) and a generic
