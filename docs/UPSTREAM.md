@@ -12,6 +12,16 @@
   revision 8b403126fc14f14cfc99bb4cfa72ecbc129ea677, Apache-2.0. Update the
   launcher pins and repeat the real composer test. Neither ships in the ZIP.
 
+## Native Mac background voice — 2026-12-17
+
+Marvi owns the Swift helper and Electron supervision code. The helper uses
+[AVFAudio](https://developer.apple.com/documentation/avfaudio) and
+[AppKit](https://developer.apple.com/documentation/appkit) from the macOS SDK.
+Built with Swift 6.4.2 on macOS 27.2.1 for arm64 with a macOS 13 deployment
+target. Apple frameworks remain system-provided under Apple's SDK and OS
+licenses. Rebuild after updating Command Line Tools and rerun the background
+test and live-device checks. No new third-party runtime package is required.
+
 ## Mac acoustic echo cancellation — 2026-12-17
 
 - [SpeexDSP 1.2.1](https://downloads.xiph.org/releases/speex/speexdsp-1.2.1.tar.gz)

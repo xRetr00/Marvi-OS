@@ -1,3 +1,4 @@
+import type { BackgroundAction, BackgroundState } from '../shared/background-voice'
 import type {
   LocationSettings,
   LocationState,
@@ -100,6 +101,9 @@ export interface MarviDesktopApi {
   getBuildInfo: () => Promise<MarviBuildInfo>
   showMain: () => void
   onNavigate: (listener: (page: 'Voice' | 'Activity') => void) => () => void
+  backgroundVoice: (action?: BackgroundAction) => Promise<BackgroundState>
+  onBackgroundVoice: (listener: (state: BackgroundState) => void) => () => void
+  onStopMicrophone: (listener: () => void) => () => void
   getRuntime: () => Promise<RuntimeStatus>
   getVoiceSession: () => Promise<{ url: string; room: string; token: string }>
   setVoiceSessionActive: (active: boolean) => Promise<boolean>

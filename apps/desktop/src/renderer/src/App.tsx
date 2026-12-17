@@ -99,6 +99,8 @@ import {
 import { Chat } from './chat'
 import { AbstractIcon, type AbstractIconName } from './components/abstract-icon'
 import { CalendarCard, VoiceActivityCard } from './components/voice-cards'
+import { MicIsland } from './components/background-voice'
+import { useBackgroundVoice } from './components/use-background-voice'
 import { MacVoice } from './components/mac-voice'
 import { VoiceStatus } from './components/voice-status'
 import { MessageTiming } from './components/message-timing'
@@ -7343,6 +7345,8 @@ function VisitorWatch(): React.JSX.Element | null {
 }
 
 function IslandSurface(): React.JSX.Element {
+  const background = useBackgroundVoice()
+  const micActive = background.phase !== 'off'
   const voice = useStore($voiceState)
   const browserSession = useBrowserHandoff()
   const computerStatus = useComputerActivity()
@@ -7373,7 +7377,7 @@ function IslandSurface(): React.JSX.Element {
   // ignores the mouse entirely in 'passive' -- so the card rendered, and every
   // click fell through to the desktop behind it and nothing could be typed.
   const interactionMode =
-    browserVisible || computerVisible || askingVisible
+    micActive || browserVisible || computerVisible || askingVisible
       ? 'interactive'
       : islandInteractionMode(islandState)
   const presentationKey = islandPresentationKey(islandState)
@@ -7431,7 +7435,7 @@ function IslandSurface(): React.JSX.Element {
 
   return (
     <div
-      className={`island-stage island-stage-${islandState.phase} ${hasOrb ? 'island-stage-hover' : ''}`}
+      className={`island-stage island-stage-${islandState.phase} ${hasOrb || micActive ? 'island-stage-hover' : ''}`}
       onPointerEnter={() => {
         if (hasOrb) setHoverExpanded(true)
       }}
@@ -7459,7 +7463,9 @@ function IslandSurface(): React.JSX.Element {
                 : { duration: ISLAND_ENTER_SECONDS, ease: [0.22, 1, 0.36, 1] }
             }
           >
-            {computerVisible && computerStatus?.active ? (
+            {micActive && !confirmationExpanded ? (
+              <MicIsland phase={background.phase} />
+            ) : computerVisible && computerStatus?.active ? (
               <ComputerIsland status={computerStatus} />
             ) : askingVisible && asking ? (
               <AskingCard key={asking.id} question={asking} />

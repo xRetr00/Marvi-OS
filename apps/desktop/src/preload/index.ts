@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { BackgroundAction, BackgroundState } from '../shared/background-voice'
 import type {
   LocationSettings,
   LocationState,
@@ -138,6 +139,18 @@ const marvi = {
   },
   setTranslucency: (intensity: number): Promise<number> =>
     ipcRenderer.invoke('marvi:set-translucency', intensity),
+  backgroundVoice: (action?: BackgroundAction): Promise<BackgroundState> =>
+    ipcRenderer.invoke('marvi:background-voice', action),
+  onBackgroundVoice: (listener: (state: BackgroundState) => void): (() => void) => {
+    const wrapped = (_event: Electron.IpcRendererEvent, state: BackgroundState): void =>
+      listener(state)
+    ipcRenderer.on('marvi:background-state', wrapped)
+    return () => ipcRenderer.removeListener('marvi:background-state', wrapped)
+  },
+  onStopMicrophone: (listener: () => void): (() => void) => {
+    ipcRenderer.on('marvi:stop-microphone', listener)
+    return () => ipcRenderer.removeListener('marvi:stop-microphone', listener)
+  },
   getRuntime: (): Promise<RuntimeStatus> => ipcRenderer.invoke('marvi:get-runtime'),
   getVoiceSession: (): Promise<{ url: string; room: string; token: string }> =>
     ipcRenderer.invoke('marvi:get-voice-session'),

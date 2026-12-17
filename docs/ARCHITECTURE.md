@@ -7,7 +7,7 @@ redirects. The private listener guards Chat, runtime, model and provider routes.
 The same listener authenticates dictation and speech. The Mac worker buffers
 16 kHz mono PCM in memory and passes WAV to whisper-cli on finish. The renderer
 streams a normal Chat turn, then requests interruptible speech via /usr/bin/say.
-Mac capture uses a 16 kHz AudioWorklet. For hands-free speech the main window
+Foreground Mac capture uses a 16 kHz AudioWorklet. For hands-free speech the main window
 requests a rendered reply from the authenticated Mac-only /speech/render
 route. The Gateway renders system speech to a temporary private WAV and
 removes it after reading. The worklet routes only the reply to the speakers
@@ -26,6 +26,20 @@ The Voice view manages the opt-in session, checks the leading wake phrase,
 keeps control commands local, cancels the previous Chat turn or system voice
 on speech onset, and ignores stale replies by generation. Queued capture is
 limited to ten seconds when recognition lags. Windows room behavior is unchanged.
+Background mode runs a separate Swift AVAudioEngine helper supervised by
+Electron main. The helper converts system input to mono PCM16 and writes
+80 ms blocks over stdout. It plays rendered replies through AVAudioPlayerNode
+on the same engine with Apple voice processing enabled for live capture.
+Synthesized WAV data crosses stdin, never a shell argument. The helper reads
+it through a private temporary file. EOF ends the helper. The main process
+owns the local dictation session, shared wake rules, follow-up timer and
+cancellable Chat and speech requests. Neither renderer owns background
+capture. Only the visible control center and native menu can start it.
+The Island receives phase changes and can interrupt or stop it.
+A ten-second frame watchdog, bounded backlog, worker exit or lost Gateway
+terminates the session. Permission and session responses arriving after
+stop cannot restart it. There is no automatic rearm.
+
 The mac_voice component reports readiness independently of the room worker.
 The Mac profile skips Windows service discovery, agent tools, background
 plugins and browser automation. The optional MLX launcher owns the model server.

@@ -21,6 +21,7 @@ after testing accessibility, resource use and window behavior.
 | Chat | Streaming text, provider selection, local MLX launcher | MLX and model are separate. Test cloud providers and Keychain migration |
 | Voice | Tap-to-talk, Chat dictation, Metal Whisper, interruptible system speech, optional foreground hands-free | Synthetic input tested. Physical audio, echo and noise qualification remain open |
 | Microphone | AudioWorklet, input label, stalled-track watchdog, one hands-free retry, SpeexDSP acoustic echo cancellation with reply reference | Verify real speaker leakage, route changes, external devices and long sessions |
+| Background voice | Opt-in Swift helper, native menu start and stop, Island status and interruption, lock and sleep shutdown | Test live permissions, audio routes, echo, user switching, battery and Spaces on hardware |
 | Release | Local ZIP build, signature check, isolated smoke profiles | No notarization, stable signing identity, installer or Mac updater |
 
 ## Remaining milestones, in order
@@ -34,12 +35,12 @@ after testing accessibility, resource use and window behavior.
    AudioWorklet and SpeexDSP path on the same devices. Add explicit input
    selection and route-change UI after validating system-default recovery. Require a multi-hour
    soak without self-triggered replies or leaked microphone access.
-2. **Native voice service and Island.** Move capture to a supervised native
-   helper using AVAudioEngine if it meets the audio tests. Stream recognition
-   and playback, add voice selection and language controls. Offer separate,
-   explicit background listening with a menu-bar indicator and one-click
-   mute. Stop on lock and user switch. Test Spaces, fullscreen, external
-   displays and the notch. Keep background listening off by default.
+2. **Native voice and Island qualification.** Compare the Swift helper with
+   foreground capture on the same hardware. Verify real lock, sleep, fast
+   user switching, route loss, permissions and microphone-indicator cleanup.
+   Test Spaces, fullscreen, external displays and the notch. Stream recognition
+   and playback and add voice selection and language controls. Keep background
+   listening off by default.
 3. **Mac UI and onboarding.** Hide unsupported Windows controls, replace
    degraded aggregate status with capability-specific health, add model
    setup, microphone diagnostics and permission recovery. Provide standard

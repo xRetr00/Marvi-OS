@@ -587,3 +587,12 @@ correlation check before speech detection. Keep the existing direct system
 playback for tap-to-talk and Chat. Discard interrupted recordings on device
 loss and allow one foreground hands-free reopen in wake standby. Never
 resume an active conversation on a replacement input without a new wake.
+
+## ADR-034 — Scope native background voice to the running Mac app
+
+Keep foreground hands-free tied to the visible page. A separate explicit
+choice starts a Swift helper with native duplex audio. Electron owns the
+helper, permission request and session lifetime across window changes.
+Reuse Gateway recognition, Chat and local speech synthesis. Give both the
+menu and Island stop authority. Stop on lock, suspend or session change and
+require a fresh opt-in. Keep transcripts out of always-visible status UI.

@@ -16,8 +16,17 @@ mute or repeated failure stops capture and shows a recovery message.
 The orb area shows wake standby, speech input,
 thinking or speaking, with a talk-to-interrupt hint. Transcript and reply
 stay visible between turns. The microphone hint and End hands-free button
-remain visible while armed. Closing or leaving Voice ends capture. Overview
-labels the Mac input “Voice input” for both modes. See the [Mac roadmap](MACOS-ROADMAP.md)
+remain visible while armed. Closing or leaving Voice ends foreground capture.
+Overview labels the Mac input “Voice input”.
+
+**Background** is a separate, explicit action. The Voice panel explains
+that capture survives hiding the window and offers a stop control. The
+menu bar shows Mic on, current state, Interrupt Reply during generation or
+playback, and Stop Microphone. The foreground microphone also has a menu
+stop action. The Dynamic Island replaces the idle line with a microphone
+indicator, phase, Mic off and a contextual Interrupt button. Only status
+crosses to the Island. Confirmation cards retain priority. The line returns
+when background listening stops. See the [Mac roadmap](MACOS-ROADMAP.md)
 for the remaining settings, Island, onboarding and accessibility changes.
 
 The Gateway reports ready while unsupported components remain offline.

@@ -57,6 +57,16 @@ def build() -> None:
     if platform.system() != "Darwin" or platform.machine() != "arm64":
         raise RuntimeError("The native voice preview requires Apple Silicon")
     OUT.mkdir(parents=True, exist_ok=True)
+    helper = OUT / "marvi-mic"
+    swift = Path(__file__).resolve().parents[1] / "apps/desktop/native/MacVoice.swift"
+    info = swift.with_name("VoiceInfo.plist")
+    if not helper.exists() or max(swift.stat().st_mtime_ns, info.stat().st_mtime_ns) > helper.stat().st_mtime_ns:
+        subprocess.run([
+            "xcrun", "swiftc", "-O", "-target", "arm64-apple-macos13.0",
+            "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT",
+            "-Xlinker", "__info_plist", "-Xlinker", str(info),
+            str(swift), "-o", str(helper),
+        ], check=True)
     build_echo()
     download(
         "https://huggingface.co/ggerganov/whisper.cpp/resolve/"

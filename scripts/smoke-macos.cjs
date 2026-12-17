@@ -1,6 +1,6 @@
 // Run with Electron after the desktop build. Each run gets a fresh profile.
 const { execFileSync } = require('node:child_process')
-const { app, BrowserWindow } = require('electron')
+const { app, BrowserWindow, Tray, powerMonitor } = require('electron')
 const assert = require('node:assert/strict')
 const { existsSync, mkdtempSync, readFileSync, rmSync } = require('node:fs')
 const { tmpdir } = require('node:os')
@@ -13,6 +13,22 @@ process.env.MARVI_HOME = home
 process.env.MARVI_LOG_DIR = join(home, 'logs')
 delete process.env.ELECTRON_RENDERER_URL
 const voice = process.env.MARVI_TEST_VOICE === '1'
+const background = process.env.MARVI_TEST_BACKGROUND === '1'
+let trayMenu
+if (background) {
+  const original = Tray.prototype.setContextMenu
+  Tray.prototype.setContextMenu = function(menu) {
+    trayMenu = menu
+    return original.call(this, menu)
+  }
+  const wav = join(home, 'background.wav')
+  execFileSync('/usr/bin/say', [
+    '-v', 'Samantha', '-r', '155', '-o', wav, '--data-format=LEI16@16000',
+    'Hey Marvi, tell me the capital of France.'
+  ])
+  process.env.MARVI_TEST_BACKGROUND_WAV = wav
+  app.commandLine.appendSwitch('use-fake-device-for-media-stream')
+}
 if (voice) {
   const fixture = join(home, 'question.wav')
   execFileSync('/usr/bin/say', [
@@ -42,6 +58,56 @@ app.setPath('userData', home)
 app.on('quit', () => rmSync(home, { recursive: true, force: true }))
 setTimeout(() => app.exit(1), 150000)
 require('../apps/desktop/out/main/index.js')
+
+async function checkBackground(win) {
+  const island = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().endsWith('surface=island'))
+  assert.ok(island)
+  const state = () => win.webContents.executeJavaScript('window.marvi.backgroundVoice()')
+  const menu = label => trayMenu.items.find(item => item.visible && item.label === label)
+  async function until(description, predicate) {
+    for (let i = 0; i < 350; i++) {
+      if (await predicate()) return
+      const current = await state()
+      if (current.error) throw new Error(current.error)
+      await delay(100)
+    }
+    throw new Error(description + ' timed out: ' + JSON.stringify(await state()))
+  }
+  const standby = () => until('wake standby', async () => (await state()).phase === 'standby')
+  const off = () => until('mic off', async () => (await state()).phase === 'off')
+  const islandText = () => island.webContents.executeJavaScript("document.querySelector('.mic-island')?.innerText || ''")
+  await win.webContents.executeJavaScript(`Array.from(document.querySelectorAll('.nav-item')).find(el => el.querySelector('.nav-label')?.textContent === 'Voice').click()`)
+  await until('Voice', () => win.webContents.executeJavaScript("!!document.querySelector('.mac-actions')"))
+  await win.webContents.executeJavaScript(`Array.from(document.querySelectorAll('.mac-actions button')).find(b => b.innerText === 'Background').click()`)
+  await standby()
+  win.close()
+  await until('Island standby', async () => (await islandText()).includes('Hey Marvi'))
+  assert.ok(menu('Stop Microphone'))
+  await until('speaking', async () => (await islandText()).includes('Speaking'))
+  assert.ok(menu('Interrupt Reply'))
+  assert.equal(win.isVisible(), false)
+  await until('follow-up', async () => (await state()).phase === 'listening')
+  const history = await win.webContents.executeJavaScript('window.marvi.getChat()')
+  assert.match(history.messages.at(-1).content, /paris/i)
+  await island.webContents.executeJavaScript("document.querySelector('.mic-island [aria-label=\"Stop microphone\"]').click()")
+  await off()
+  await until('collapsed Island', async () => !(await islandText()))
+  menu('Start Background Listening').click()
+  await standby()
+  menu('Stop Microphone').click()
+  await off()
+  for (const [stop, resume] of [['lock-screen','unlock-screen'],['suspend','resume'],['user-did-resign-active','user-did-become-active']]) {
+    menu('Start Background Listening').click()
+    await standby()
+    powerMonitor.emit(stop)
+    await off()
+    powerMonitor.emit(resume)
+    await delay(300)
+    assert.equal((await state()).phase, 'off')
+  }
+  app.emit('activate')
+  console.log('Native background voice: hidden Chat reply, Island, menu, lock, sleep and session switch passed')
+}
 
 async function check() {
   await app.whenReady()
@@ -73,7 +139,9 @@ async function check() {
         "window.marvi.createChatThread('Mac test')"
       )
       assert.ok(thread?.id)
-      if (voice) {
+      if (background) {
+        await checkBackground(win)
+      } else if (voice) {
         // The fixture uses synthetic tracks only. Prevent another foreground
         // window from ending the test via macOS occlusion halfway through.
         win.webContents.setBackgroundThrottling(false)

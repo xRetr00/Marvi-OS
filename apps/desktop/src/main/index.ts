@@ -1,4 +1,6 @@
 import { execFile, execFileSync, spawn } from 'node:child_process'
+import { MacBackground } from './mac-background'
+import { backgroundLabels } from '../shared/background-voice'
 import { BrowserHost } from './browser-host'
 import { LocationHost } from './location'
 import { randomBytes } from 'node:crypto'
@@ -1485,6 +1487,13 @@ function applyHotkeys(): HotkeyState {
 
 function publishRuntime(next: RuntimeStatus): RuntimeStatus {
   runtimeStatus = next
+  if (
+    background &&
+    background.state.phase !== 'off' &&
+    (next.resources.low_resource || next.components.mac_voice?.state !== 'ready')
+  ) {
+    background.stop('Voice is unavailable. Restart listening when the Gateway is ready.')
+  }
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('marvi:runtime-state', next)
   }
@@ -1587,6 +1596,96 @@ function previewAssistantState(state: AssistantState): void {
   if (normalized) publishRuntime(normalized)
 }
 
+let background: MacBackground | undefined
+let foregroundMic = ''
+let screenLocked = false
+let asleep = false
+let inactive = false
+
+function updateMicrophones(): void {
+  const state = background?.state ?? { phase: 'off' }
+  const active = state.phase !== 'off'
+  tray?.setTitle(active ? 'Mic on' : foregroundMic ? 'Mic' : '')
+  tray?.setToolTip(active ? backgroundLabels[state.phase] : 'Marvi OS')
+  refreshTrayMenu()
+  for (const win of [mainWindow, islandWindow]) {
+    if (win && !win.isDestroyed()) win.webContents.send('marvi:background-state', state)
+  }
+}
+
+function stopMicrophones(): void {
+  background?.stop()
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('marvi:stop-microphone')
+}
+
+function startBackground(): void {
+  if (!background || background.state.phase !== 'off') return
+  if (
+    foregroundMic ||
+    screenLocked ||
+    inactive ||
+    asleep ||
+    isQuitting ||
+    runtimeStatus.resources.low_resource ||
+    runtimeStatus.components.mac_voice?.state !== 'ready'
+  ) {
+    background.stop('End foreground dictation and check Mac voice availability first.')
+    return
+  }
+  void background.start()
+}
+
+function setupBackground(): void {
+  const root = app.isPackaged
+    ? join(process.resourcesPath, 'chat')
+    : resolve(__dirname, '../../../..')
+  const fixture =
+    !app.isPackaged && app.commandLine.hasSwitch('use-fake-device-for-media-stream')
+      ? process.env.MARVI_TEST_BACKGROUND_WAV
+      : undefined
+  background = new MacBackground({
+    helper: join(root, 'services/gateway/dist/mac-voice/marvi-mic'),
+    fixture,
+    permission: () =>
+      fixture ? Promise.resolve(true) : systemPreferences.askForMediaAccess('microphone'),
+    request: (path, init) => gatewayFetch(gateway() + path, init),
+    publish: updateMicrophones
+  })
+  powerMonitor.on('lock-screen', () => {
+    screenLocked = true
+    stopMicrophones()
+  })
+  powerMonitor.on('unlock-screen', () => {
+    screenLocked = false
+  })
+  powerMonitor.on('suspend', () => {
+    asleep = true
+    stopMicrophones()
+  })
+  powerMonitor.on('resume', () => {
+    asleep = false
+  })
+  powerMonitor.on('user-did-resign-active', () => {
+    inactive = true
+    stopMicrophones()
+  })
+  powerMonitor.on('user-did-become-active', () => {
+    inactive = false
+  })
+  ipcMain.handle('marvi:background-voice', (event, action) => {
+    const main = event.sender === mainWindow?.webContents
+    if (
+      (!main && event.sender !== islandWindow?.webContents) ||
+      !isMarviPage(event.sender.getURL())
+    )
+      return
+    if (action === 'start' && main && mainWindow?.isVisible()) startBackground()
+    if (action === 'stop') background?.stop()
+    if (action === 'interrupt') background?.interrupt()
+    return background?.state
+  })
+}
+
 function createTray(): Tray {
   const image = nativeImage.createFromPath(trayIcon)
   const instance = new Tray(macPreview ? image.resize({ width: 18, height: 18 }) : image)
@@ -1601,6 +1700,28 @@ function refreshTrayMenu(instance = tray): void {
   instance.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Open Marvi OS', click: showMainWindow },
+      {
+        visible: macPreview,
+        enabled: false,
+        label: foregroundMic
+          ? 'Microphone in use'
+          : background?.state.error || backgroundLabels[background?.state.phase ?? 'off']
+      },
+      {
+        visible: macPreview && !foregroundMic && background?.state.phase === 'off',
+        label: 'Start Background Listening',
+        click: startBackground
+      },
+      {
+        visible: macPreview && ['thinking', 'speaking'].includes(background?.state.phase ?? ''),
+        label: 'Interrupt Reply',
+        click: () => background?.interrupt()
+      },
+      {
+        visible: macPreview && Boolean(foregroundMic || background?.state.phase !== 'off'),
+        label: 'Stop Microphone',
+        click: stopMicrophones
+      },
       {
         visible: !macPreview,
         label: petPreferences.enabled ? 'Hide Desktop Pet' : 'Show Desktop Pet',
@@ -3475,10 +3596,14 @@ function startApp(): void {
         if (event.sender !== mainWindow?.webContents || !isMarviPage(event.sender.getURL())) {
           throw new Error('Microphone access requires the Marvi window.')
         }
+        if (background?.state.phase !== 'off' || screenLocked || asleep || inactive)
+          throw new Error('Stop background listening before starting dictation.')
         if (app.isPackaged || !app.commandLine.hasSwitch('use-fake-device-for-media-stream')) {
           const granted = await systemPreferences.askForMediaAccess('microphone')
           if (!granted) {
-            throw new Error('Allow microphone access in System Settings → Privacy & Security → Microphone.')
+            throw new Error(
+              'Allow microphone access in System Settings → Privacy & Security → Microphone.'
+            )
           }
         }
       }
@@ -3493,7 +3618,18 @@ function startApp(): void {
           signal: AbortSignal.timeout(180_000)
         })
         if (!response.ok) throw await gatewayFailure(response, 'Dictation could not start')
-        return await response.json()
+        const session = (await response.json()) as { id: string }
+        if (macPreview) {
+          if (background?.state.phase !== 'off' || screenLocked || asleep || inactive) {
+            void gatewayFetch(gateway() + '/chat/dictation/' + session.id, {
+              method: 'DELETE'
+            }).catch(() => {})
+            throw new Error('Microphone no longer available.')
+          }
+          foregroundMic = session.id
+          updateMicrophones()
+        }
+        return session
       } catch (cause) {
         desktop.warn('Chat dictation could not start', {
           error: cause instanceof Error ? cause.message : String(cause)
@@ -3519,6 +3655,10 @@ function startApp(): void {
       }
     })
     ipcMain.handle('marvi:stop-chat-dictation', async (_event, id) => {
+      if (macPreview && id === foregroundMic) {
+        foregroundMic = ''
+        updateMicrophones()
+      }
       if (typeof id !== 'string') return null
       try {
         const response = await gatewayFetch(
@@ -3534,6 +3674,10 @@ function startApp(): void {
       }
     })
     ipcMain.handle('marvi:cancel-chat-dictation', async (_event, id) => {
+      if (macPreview && id === foregroundMic) {
+        foregroundMic = ''
+        updateMicrophones()
+      }
       if (typeof id !== 'string') return false
       try {
         const response = await gatewayFetch(
@@ -4414,10 +4558,17 @@ function startApp(): void {
       islandWindow.setIgnoreMouseEvents(mode === 'passive', { forward: true })
     })
 
+    if (macPreview) setupBackground()
     tray = createTray()
     islandWindow = createIslandWindow()
     syncPetWindow()
     mainWindow = createMainWindow()
+    if (macPreview) {
+      mainWindow.webContents.on('render-process-gone', () => {
+        foregroundMic = ''
+        updateMicrophones()
+      })
+    }
     // Browser-managed tile caching; no prefetch/offline scraping. Identify this
     // native application to OSM even though its renderer uses a file origin.
     session.defaultSession.webRequest.onBeforeSendHeaders(
@@ -4453,6 +4604,7 @@ app.on('window-all-closed', () => {
 let browserShutdownStarted = false
 let browserShutdownFinished = false
 app.on('before-quit', (event) => {
+  if (macPreview) stopMicrophones()
   locationHost.stop()
   if (browserHost && !browserShutdownFinished) {
     event.preventDefault()

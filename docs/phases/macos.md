@@ -68,10 +68,42 @@ Hands-free pairs the microphone with the actual synthesized reply and runs
 acoustic echo cancellation before speech detection. It also ignores matching
 transcript fragments. Other apps, loudspeakers, distortion or long Bluetooth
 delays can still cause unwanted interruptions. The wake phrase and commands are
-English. This preview has no background listening or streaming transcription.
+English. Transcription still waits for a pause.
+
+## Native background listening
+
+Run `npm run setup:mac` after upgrading to build the Swift helper with the
+Xcode Command Line Tools. The ZIP already includes it. Connect a Chat model
+first. Background starts off on every launch.
+
+1. Choose **Voice → Background** or **Start Background Listening** from
+   Marvi's menu bar. Allow microphone access. The menu bar shows **Mic on**
+   and the Island shows **Say “Hey Marvi”** when ready.
+2. Hide the control center or navigate to another page. Say **Hey Marvi**,
+   wait for **Listening**, then ask a question. You can also combine the wake
+   phrase and question. A missed phrase stays out of Chat. Try the two-step
+   form if a short name goes unrecognized.
+3. While Marvi answers, speak to interrupt or choose **Interrupt** on the
+   Island or **Interrupt Reply** in the menu. A follow-up can start within
+   15 seconds. Nearby speech can reach the selected Chat provider during
+   this time. Audio stays local. Sent questions and answers enter Chat
+   history. The Island shows status and controls without transcript text.
+4. Choose **Mic off** on the Island, **Stop Microphone** in the menu bar,
+   **Stop background listening** in Voice, or say **Stop listening**.
+   Saying **Stop** alone while awake returns to wake standby with the mic on.
+
+This is an app-owned Swift process. Marvi must stay running. Quit, lock,
+sleep, switching users, a lost audio route or a failed service ends capture.
+Restart explicitly after resuming. The service does not install a login item.
+End background listening before using foreground dictation. Foreground
+hands-free retains its separate stop-on-hide behavior.
+
+The Swift helper uses AVAudioEngine voice processing and system input.
+The foreground AudioWorklet and SpeexDSP measurements below apply only to
+foreground mode. Physical device qualification for the Swift path is open.
 See the [native Mac roadmap](../MACOS-ROADMAP.md) for the remaining work.
 
-## Microphone reliability
+## Foreground microphone reliability
 
 The active input label appears in Voice. Hands-free shows **Echo cancellation
 on** when capture is active. Marvi follows the system input. If it ends or
@@ -111,6 +143,11 @@ Developer ID signature or notarization.
 - `npm run chat:mac -- --smoke` also enters a question in the Chat composer,
   checks the streamed answer against stored history and verifies it appears
   on the page. Quit other preview instances first.
+- `MARVI_TEST_BACKGROUND=1 npm run chat:mac -- --smoke` passes a generated
+  speech file to the native helper, closes the control center, checks the
+  model response and Island, exercises native menu callbacks and simulates
+  lock, sleep and user-switch notifications. This test plays a brief reply.
+  Only an unpackaged test launch selects a file as the helper input.
 - `MARVI_TEST_VOICE=1 npm run chat:mac -- --smoke` injects a synthesized
   question into the microphone path, checks the Paris answer, plays it aloud
   and checks track release on send and discard. It then checks ignored
@@ -197,7 +234,35 @@ requirement and microphone indicator. Test revoked access, hardware mute,
 lock, sleep and wake. Measure missed interruptions, false wakes, battery use
 and memory over multiple hours before qualifying background listening.
 
+## Background voice verification
+
+2026-12-17, base c56e66fd, Apple M4, macOS 27.2.1, Swift 6.4.2,
+Electron 43.4.1, Python 3.12.16, Whisper Base and local four-bit Qwen.
+
+- 635 desktop and 257 focused Gateway tests passed. Coverage includes
+  permission refusal, cancelled startup, stale sessions, stalled audio,
+  wake gating, interruption and follow-up expiry.
+- The Electron test started Background, hid the main window, recognized
+  “Hey Marvi, tell me the capital of France”, received a Paris reply and
+  completed native playback. The Island stopped capture. Native menu
+  callbacks restarted and stopped it. Simulated lock, suspend and user switch
+  stopped the service and their inverse events left it off. Foreground
+  tap-to-talk and hands-free regression tests also passed.
+- Inspected the 1180 × 760 Voice panel and speaking Island. The Island
+  showed the microphone icon, Speaking, Interrupt and Mic off without
+  transcript text. The control center explained the hidden-window behavior.
+- The ZIP and bundled arm64 helper passed strict code signature checks.
+  An extracted helper and Python fixture run took 7.82 seconds and reported
+  343,162,880 bytes peak resident size via /usr/bin/time. This includes
+  fixture generation, initial silence, transcription and a short spoken
+  reply. The helper exited on stdin closure. The packaged launcher started.
+- Synthetic file input bypasses the physical microphone and Apple's live
+  voice-processing mode. One test phrasing lost its wake prefix and was
+  correctly ignored. Live wake accuracy, real permission dialogs, speaker
+  echo, system power transitions, route changes, Spaces and long-running
+  resource use remain open.
+
 The runtime reports degraded because Windows live voice, vision, room and accounts
-are offline. Browser automation, agent tools, desktop pet, background wake and the
+are offline. Browser automation, agent tools, desktop pet and the
 Windows updater remain unavailable. Some shared screens still show Windows
 controls. Intel, Windows and cloud provider calls were not tested in this pass.

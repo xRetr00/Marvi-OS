@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { repeatsPlayback, voiceCommand } from './mac-wake'
+import { repeatsPlayback, voiceCommand } from '../../../shared/mac-wake'
 
 describe('Mac hands-free wake rules', () => {
   it('does not send background speech or embedded wake phrases', () => {

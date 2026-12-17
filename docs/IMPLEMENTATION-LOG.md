@@ -1,5 +1,17 @@
 # Implementation Log
 
+## 2026-12-17 — Swift background voice, menu bar and Dynamic Island
+
+- Added an opt-in native microphone and playback helper supervised by
+  Electron. Added Background to Voice, start and stop controls to the
+  menu, and status, interruption and microphone stop to the Island.
+- [Mac verification](phases/macos.md) passed with 635 desktop tests,
+  257 Gateway tests, hidden-window voice and foreground regression tests.
+  Verified the extracted app, helper signature and launcher. Lint reported
+  109 warnings and zero errors.
+- The [roadmap](MACOS-ROADMAP.md) tracks physical microphone, live echo,
+  permission, system lifecycle and multi-display checks still required.
+
 ## 2026-12-17 — Mac microphone recovery and acoustic echo cancellation
 
 - Moved Mac capture to AudioWorklet, paired playback with microphone audio,

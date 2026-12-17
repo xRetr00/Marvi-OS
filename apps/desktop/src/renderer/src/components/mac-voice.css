@@ -94,3 +94,31 @@
   text-overflow: ellipsis;
   margin: 0 0 5px;
 }
+.mic-island {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 9px 7px 15px;
+  border-radius: 24px;
+  border: 1px solid #34383e;
+  background: #08090b;
+  color: #f5f7fb;
+  font: 500 13px -apple-system, sans-serif;
+  white-space: nowrap;
+}
+.mic-island > :first-child {
+  color: #ffab47;
+}
+.mic-island button {
+  cursor: pointer;
+  color: #fff;
+  background: #282d34;
+  border: none;
+  padding: 7px 12px;
+  border-radius: 18px;
+  font: inherit;
+}
+.mic-island button:hover,
+.mic-island button:focus-visible {
+  background: #47505c;
+}

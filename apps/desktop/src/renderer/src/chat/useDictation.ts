@@ -250,11 +250,13 @@ export function useDictation(
   }, [onText, partial, release])
 
   useEffect(() => {
+    const stop = window.marvi?.onStopMicrophone?.(cancel)
     const hide = (): void => {
       if (document.hidden) cancel()
     }
     document.addEventListener('visibilitychange', hide)
     return () => {
+      stop?.()
       document.removeEventListener('visibilitychange', hide)
       cancel()
     }
