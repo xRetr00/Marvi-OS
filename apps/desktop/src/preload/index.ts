@@ -145,6 +145,8 @@ const marvi = {
     ipcRenderer.invoke('marvi:set-voice-session-active', active),
   readAloud: (text: string): Promise<{ played: boolean; cancelled: boolean; seconds: number }> =>
     ipcRenderer.invoke('marvi:read-aloud', text),
+  renderMacSpeech: (text: string): Promise<ArrayBuffer> =>
+    ipcRenderer.invoke('marvi:render-mac-speech', text),
   stopReadAloud: (): Promise<boolean> => ipcRenderer.invoke('marvi:stop-read-aloud'),
   getDisplays: (): Promise<Array<{ id: number; label: string; primary: boolean }>> =>
     ipcRenderer.invoke('marvi:get-displays'),
@@ -366,9 +368,10 @@ const marvi = {
     ipcRenderer.invoke('marvi:start-chat-dictation', language, handsFree),
   pushChatDictationAudio: (
     id: string,
-    pcm16: string
+    pcm16: string,
+    reference?: string
   ): Promise<{ kind: string; text: string } | null> =>
-    ipcRenderer.invoke('marvi:push-chat-dictation-audio', id, pcm16),
+    ipcRenderer.invoke('marvi:push-chat-dictation-audio', id, pcm16, reference),
   stopChatDictation: (id: string): Promise<{ kind: string; text: string } | null> =>
     ipcRenderer.invoke('marvi:stop-chat-dictation', id),
   cancelChatDictation: (id: string): Promise<boolean> =>

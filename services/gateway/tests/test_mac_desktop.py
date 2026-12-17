@@ -170,3 +170,67 @@ def test_mac_hands_free(tmp_path):
             assert ("hey marv" if i == 0 else "capital of france") in events[-1]["text"].lower()
         assert client.delete(path).json()["cancelled"]
         assert client.post(path + "/audio", json={"pcm16": "AAAAAA=="}).status_code == 400
+
+
+def test_mac_echo_and_interruption():
+    """Measure a deterministic synthetic room. No microphone or speakers required."""
+    import base64
+    import io
+    import wave
+
+    import pytest
+
+    from marvi_gateway.mac_voice import ASSETS, EchoCanceller, HandsFree
+
+    if sys.platform != "darwin" or not (ASSETS / "libspeexdsp.1.dylib").exists():
+        pytest.skip("requires the Apple Silicon voice build")
+    import numpy as np
+
+    with gateway() as client:
+        def render(text):
+            res = client.post("/speech/render", json={"text": text})
+            assert res.status_code == 200 and res.headers["cache-control"] == "no-store"
+            with wave.open(io.BytesIO(res.content)) as wav:
+                assert wav.getframerate() == 16000 and wav.getnchannels() == 1
+                return np.frombuffer(wav.readframes(wav.getnframes()), "<i2").astype(float)
+
+        far = render("The capital of France is Paris. Can I help you with anything else today?")
+        near = render("What is the capital of France?")
+        session = client.post("/chat/dictation", json={"hands_free": True}).json()["id"]
+        path = f"/chat/dictation/{session}"
+        data = {"pcm16": base64.b64encode(bytes(640)).decode(), "reference": "AAAAAA=="}
+        assert client.post(path + "/audio", json=data).status_code == 400
+        data["reference"] = data["pcm16"]
+        assert client.post(path + "/audio", json=data).json()["kind"] == "partial"
+        client.delete(path)
+
+    def room(ref):
+        mic = np.random.default_rng(555).normal(0, 10, len(ref))
+        for delay, gain in [(1280, 0.4), (1620, 0.11), (2240, 0.05)]:
+            mic[delay:] += ref[:-delay] * gain
+        return mic
+
+    def frames(mic, ref):
+        for index in range(0, len(ref) - 319, 320):
+            yield tuple(s[index:index + 320].astype("<i2").tobytes() for s in (mic, ref))
+
+    ref = np.concatenate([far, np.zeros(24000)])
+    mic = room(ref)
+    echo = EchoCanceller()
+    out = b"".join(echo.process(m, r) for m, r in frames(mic, ref))
+    filtered = np.frombuffer(out, "<i2").astype(float)
+    reduction = 10 * np.log10(np.sum(mic ** 2) / max(1, filtered @ filtered))
+    assert reduction > 15, reduction
+    worker = HandsFree()
+    assert all(worker.feed(m, r)["kind"] == "partial" for m, r in frames(mic, ref))
+
+    # The user starts 500 ms into the reply. Playback stops 400 ms later.
+    ref[14400:] = 0
+    mic = room(ref)
+    mic[8000:8000 + len(near)] += near
+    worker = HandsFree()
+    events = [worker.feed(m, r) for m, r in frames(mic, ref)]
+    signals = [(i, e) for i, e in enumerate(events) if e["kind"] != "partial"]
+    assert [event["kind"] for _, event in signals] == ["speech", "utterance"]
+    assert 25 <= signals[0][0] < 45
+    assert "capital" in signals[1][1]["text"].lower()

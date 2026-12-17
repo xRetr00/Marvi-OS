@@ -198,18 +198,21 @@ class DictationManager:
             self._sessions[identifier] = _Session(process, time.monotonic(), errors)
             return identifier
 
-    def audio(self, session_id: str, pcm16: str) -> dict[str, Any]:
+    def audio(self, session_id: str, pcm16: str, reference: str = "") -> dict[str, Any]:
         try:
             decoded = base64.b64decode(pcm16, validate=True)
+            if reference and len(base64.b64decode(reference, validate=True)) != len(decoded):
+                raise ValueError("Reference length mismatch")
         except (ValueError, TypeError) as exc:
             raise DictationError("dictation audio is not valid base64") from exc
         if not decoded or len(decoded) > MAX_CHUNK_BYTES or len(decoded) % 2:
             raise DictationError("dictation chunks must be even PCM16 data under 128 KiB")
         with self._lock:
             session = self._session(session_id)
-            response = self._send(
-                session.process, {"op": "audio", "pcm16": pcm16}, session.errors
-            )
+            message = {"op": "audio", "pcm16": pcm16}
+            if reference:
+                message["reference"] = reference
+            response = self._send(session.process, message, session.errors)
             session.touched = time.monotonic()
             return response
 

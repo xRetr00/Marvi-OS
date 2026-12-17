@@ -20,6 +20,7 @@ after testing accessibility, resource use and window behavior.
 | Gateway | Bundled Python, per-launch token, loopback, SQLite threads, process supervision | Crash recovery and upgrades on clean machines |
 | Chat | Streaming text, provider selection, local MLX launcher | MLX and model are separate. Test cloud providers and Keychain migration |
 | Voice | Tap-to-talk, Chat dictation, Metal Whisper, interruptible system speech, optional foreground hands-free | Synthetic input tested. Physical audio, echo and noise qualification remain open |
+| Microphone | AudioWorklet, input label, stalled-track watchdog, one hands-free retry, SpeexDSP acoustic echo cancellation with reply reference | Verify real speaker leakage, route changes, external devices and long sessions |
 | Release | Local ZIP build, signature check, isolated smoke profiles | No notarization, stable signing identity, installer or Mac updater |
 
 ## Remaining milestones, in order
@@ -29,8 +30,9 @@ after testing accessibility, resource use and window behavior.
    Measure false wakes per hour, missed phrases, cutoff rate, interruption
    delay, memory and battery use with headphones and speakers. Compare a
    dedicated on-device wake detector with the current transcript check.
-   Move capture off ScriptProcessorNode. Evaluate Core Audio voice processing
-   with a playback reference for echo cancellation. Require a multi-hour
+   Compare native Core Audio voice processing against the shipped
+   AudioWorklet and SpeexDSP path on the same devices. Add explicit input
+   selection and route-change UI after validating system-default recovery. Require a multi-hour
    soak without self-triggered replies or leaked microphone access.
 2. **Native voice service and Island.** Move capture to a supervised native
    helper using AVAudioEngine if it meets the audio tests. Stream recognition

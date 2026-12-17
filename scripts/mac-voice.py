@@ -34,10 +34,30 @@ def download(url: str, dest: Path, expected: str) -> None:
         target.replace(dest)
 
 
+def build_echo() -> None:
+    source = "8c777343e4a6399569c72abc38a95b24db56882c83dbdb6c6424a5f4aeb54d3d"
+    lib = OUT / "libspeexdsp.1.dylib"
+    stamp = OUT / "echo.txt"
+    if lib.exists() and stamp.exists() and stamp.read_text() == source + digest(lib):
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = Path(tmp) / "speexdsp.tar.gz"
+        download("https://downloads.xiph.org/releases/speex/speexdsp-1.2.1.tar.gz", archive, source)
+        subprocess.run(["tar", "xzf", archive, "-C", tmp], check=True)
+        src = Path(tmp) / "speexdsp-1.2.1"
+        subprocess.run(["./configure", "--disable-examples", "--disable-static",
+                        "--disable-dependency-tracking"], cwd=src, check=True)
+        subprocess.run(["make", "-C", "libspeexdsp", "-j6"], cwd=src, check=True)
+        shutil.copy(src / "COPYING", OUT / "LICENSE-speexdsp")
+        shutil.copy(src / "libspeexdsp/.libs" / lib.name, lib)
+        stamp.write_text(source + digest(lib))
+
+
 def build() -> None:
     if platform.system() != "Darwin" or platform.machine() != "arm64":
         raise RuntimeError("The native voice preview requires Apple Silicon")
     OUT.mkdir(parents=True, exist_ok=True)
+    build_echo()
     download(
         "https://huggingface.co/ggerganov/whisper.cpp/resolve/"
         "5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin",

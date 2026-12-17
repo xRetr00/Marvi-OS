@@ -7,8 +7,20 @@ redirects. The private listener guards Chat, runtime, model and provider routes.
 The same listener authenticates dictation and speech. The Mac worker buffers
 16 kHz mono PCM in memory and passes WAV to whisper-cli on finish. The renderer
 streams a normal Chat turn, then requests interruptible speech via /usr/bin/say.
-An explicit hands_free flag starts WebRTC VAD in the Mac dictation worker.
-It retains 300 ms of recent audio for speech onset, reports speech after
+Mac capture uses a 16 kHz AudioWorklet. For hands-free speech the main window
+requests a rendered reply from the authenticated Mac-only /speech/render
+route. The Gateway renders system speech to a temporary private WAV and
+removes it after reading. The worklet routes only the reply to the speakers
+and batches synchronized mic and reply samples every 80 ms. The Gateway
+validates equal PCM lengths. An omitted reference denotes silence.
+
+An explicit hands_free flag starts SpeexDSP and WebRTC VAD in the Mac worker.
+SpeexDSP processes 20 ms frames with a 320 ms filter tail. A normalized
+correlation check suppresses strongly matching playback while the adaptive
+filter converges. The worker applies this check with the preprocessor's
+one-frame delay before passing audio to VAD. Only the synthesized reply is
+used as a reference. Other apps' sound is outside this path.
+The worker retains 300 ms of recent audio for speech onset, reports speech after
 nine voiced frames and sends a local utterance event after silence.
 The Voice view manages the opt-in session, checks the leading wake phrase,
 keeps control commands local, cancels the previous Chat turn or system voice

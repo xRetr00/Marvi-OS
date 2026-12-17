@@ -2,7 +2,10 @@ import { useStore } from '@nanostores/react'
 import { $runtimeState } from '../store/voice-state'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import { macAudio } from './mac-audio'
+
 interface HandsFree {
+  reset: () => void
   event: (kind: string, text: string) => void
   closed: () => void
 }
@@ -12,13 +15,17 @@ interface Capture {
   context: AudioContext
   stream: MediaStream
   source: MediaStreamAudioSourceNode
-  processor: ScriptProcessorNode
+  cleanup: () => void
+  graph?: Awaited<ReturnType<typeof macAudio>>
 }
 
 export function useDictation(
   onText: (text: string) => void,
   enabled = true
 ): {
+  device: string
+  play: (text: string) => Promise<void>
+  silence: () => void
   level: number
   cancel: () => void
   transcribing: boolean
@@ -33,6 +40,7 @@ export function useDictation(
   const [active, setActive] = useState(false)
   const [starting, setStarting] = useState(false)
   const [transcribing, setTranscribing] = useState(false)
+  const [device, setDevice] = useState('')
   const [level, setLevel] = useState(0)
   const [partial, setPartial] = useState('')
   const [error, setError] = useState('')
@@ -45,8 +53,9 @@ export function useDictation(
     const current = capture.current
     capture.current = null
     if (!current) return null
-    current.processor.onaudioprocess = null
-    current.processor.disconnect()
+    current.cleanup()
+    current.graph?.close()
+    setDevice('')
     current.source.disconnect()
     current.stream.getTracks().forEach((track) => track.stop())
     void current.context.close()
@@ -67,7 +76,7 @@ export function useDictation(
   }, [release])
 
   const start = useCallback(
-    async (sessionMode?: HandsFree) => {
+    async function open(sessionMode?: HandsFree, retry = false): Promise<void> {
       if (!enabled || active || starting || transcribing) return
       continuous.current = sessionMode
       const turn = ++generation.current
@@ -95,40 +104,31 @@ export function useDictation(
           video: false
         })
         if (turn !== generation.current) return
-        context = new AudioContext()
+        context = new AudioContext(bounded ? { sampleRate: 16000 } : undefined)
         await context.resume()
         if (turn !== generation.current) return
         const source = context.createMediaStreamSource(stream)
-        const processor = context.createScriptProcessor(4096, 1, 1)
-        source.connect(processor)
-        processor.connect(context.destination)
-        capture.current = { id, context, stream, source, processor }
-        queue.current = Promise.resolve()
-        stream.getAudioTracks()[0]?.addEventListener(
-          'ended',
-          () => {
-            if (turn !== generation.current || !capture.current) return
-            cancel()
-            setError('Microphone disconnected.')
-          },
-          { once: true }
-        )
+        const track = stream.getAudioTracks()[0]
+        if (!track || track.readyState !== 'live') throw new Error('No active microphone.')
+        let lastFrame = performance.now()
         let backlog = 0
-        processor.onaudioprocess = (event) => {
-          if (turn !== generation.current || !capture.current) return
-          const samples = event.inputBuffer.getChannelData(0)
-          if (sessionMode && ++backlog * samples.length > event.inputBuffer.sampleRate * 10) {
+        const receive = (samples: Float32Array, rate: number, reply?: Float32Array): void => {
+          if (turn !== generation.current || capture.current?.id !== id) return
+          lastFrame = performance.now()
+          if (sessionMode && ++backlog * samples.length > rate * 10) {
             cancel()
             setError('Recognition fell behind. Restart hands-free listening.')
             return
           }
-          const pcm = pcm16Base64(samples, event.inputBuffer.sampleRate)
+          const pcm = pcm16Base64(samples, rate)
+          const reference =
+            sessionMode && reply?.some(Boolean) ? pcm16Base64(reply, rate) : undefined
           const rms = Math.sqrt(samples.reduce((total, x) => total + x * x, 0) / samples.length)
           setLevel(Math.min(1, rms * 10))
           queue.current = queue.current
             .then(async () => {
               if (turn !== generation.current) return
-              const response = await window.marvi.pushChatDictationAudio(id, pcm)
+              const response = await window.marvi.pushChatDictationAudio(id, pcm, reference)
               if (turn !== generation.current) return
               if (!response) throw new Error('Audio could not reach the speech recognizer.')
               if (sessionMode) {
@@ -142,6 +142,66 @@ export function useDictation(
               setError('Dictation stopped. Check the microphone and try again.')
             })
         }
+        const lost = (): void => {
+          if (turn !== generation.current || capture.current?.id !== id) return
+          if (bounded && sessionMode && !retry && !document.hidden) {
+            // Never splice two devices into a turn. Reconnect once in standby.
+            sessionMode.reset()
+            release()
+            void window.marvi.cancelChatDictation(id)
+            void open(sessionMode, true)
+          } else {
+            cancel()
+            setError('Microphone stopped. Check the system input and start again.')
+          }
+        }
+        let graph: Capture['graph']
+        let legacy: ScriptProcessorNode | undefined
+        if (bounded) {
+          graph = await macAudio(context, source, receive, lost)
+          if (turn !== generation.current) {
+            graph.close()
+            return
+          }
+        } else {
+          legacy = context.createScriptProcessor(4096, 1, 1)
+          source.connect(legacy)
+          legacy.connect(context.destination)
+          legacy.onaudioprocess = ({ inputBuffer }) =>
+            receive(inputBuffer.getChannelData(0), inputBuffer.sampleRate)
+        }
+        queue.current = Promise.resolve()
+        let mutedAt = 0
+        const check = bounded
+          ? window.setInterval(() => {
+              const now = performance.now()
+              if (track.muted) mutedAt ||= now
+              else mutedAt = 0
+              if (mutedAt && now - mutedAt > 3000) {
+                cancel()
+                setError('Microphone muted. Check the input and start again.')
+              } else if (track.readyState === 'ended' || now - lastFrame > 4000) {
+                lost()
+              }
+            }, 500)
+          : undefined
+        track.addEventListener('ended', lost)
+        capture.current = {
+          id,
+          context,
+          stream,
+          source,
+          graph,
+          cleanup: () => {
+            track.removeEventListener('ended', lost)
+            clearInterval(check)
+            if (legacy) {
+              legacy.onaudioprocess = null
+              legacy.disconnect()
+            }
+          }
+        }
+        setDevice(track.label || 'System microphone')
         setActive(true)
       } catch (reason) {
         if (turn === generation.current) {
@@ -157,7 +217,7 @@ export function useDictation(
         if (turn === generation.current) setStarting(false)
       }
     },
-    [active, cancel, enabled, starting, transcribing]
+    [active, bounded, cancel, enabled, release, starting, transcribing]
   )
 
   const stop = useCallback(async () => {
@@ -213,7 +273,30 @@ export function useDictation(
     return () => clearTimeout(timer)
   }, [active, bounded, cancel])
 
-  return { active, starting, transcribing, partial, error, start, stop, cancel, level }
+  const play = useCallback((text: string) => {
+    const graph = continuous.current && capture.current?.graph
+    if (graph) return graph.play(text)
+    return window.marvi.readAloud(text).then(() => undefined)
+  }, [])
+  const silence = useCallback(() => {
+    capture.current?.graph?.silence()
+    void window.marvi.stopReadAloud()
+  }, [])
+
+  return {
+    device,
+    play,
+    silence,
+    active,
+    starting,
+    transcribing,
+    partial,
+    error,
+    start,
+    stop,
+    cancel,
+    level
+  }
 }
 
 function pcm16Base64(samples: Float32Array, sourceRate: number): string {

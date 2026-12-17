@@ -12,6 +12,22 @@
   revision 8b403126fc14f14cfc99bb4cfa72ecbc129ea677, Apache-2.0. Update the
   launcher pins and repeat the real composer test. Neither ships in the ZIP.
 
+## Mac acoustic echo cancellation — 2026-12-17
+
+- [SpeexDSP 1.2.1](https://downloads.xiph.org/releases/speex/speexdsp-1.2.1.tar.gz)
+  (Xiph BSD-style license). `scripts/mac-voice.py` checks the source archive
+  SHA-256, builds the unmodified shared library and bundles COPYING. The Mac
+  worker binds its echo and preprocessing API with ctypes. To upgrade, update
+  the archive URL, checksum and directory, verify the library ABI and control
+  constants against the headers, then rebuild and run the room test.
+- [NumPy 2.5.2](https://github.com/numpy/numpy/tree/v2.5.2) (BSD-3-Clause,
+  bundled components carry their own notices). Use the unmodified wheel
+  matching uv.lock for correlation and energy calculations. Update the Mac
+  pin with the workspace lock, rerun setup and check bundled licenses.
+- AudioWorklet and MediaStream come from the existing Electron 43.4.1
+  runtime. Recheck the packaged worklet URL and microphone recovery after
+  Electron upgrades.
+
 ## Mac hands-free listening — 2026-12-17
 
 [webrtcvad-wheels](https://github.com/daanzu/py-webrtcvad-wheels) 2.0.14

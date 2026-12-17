@@ -74,6 +74,9 @@ async function check() {
       )
       assert.ok(thread?.id)
       if (voice) {
+        // The fixture uses synthetic tracks only. Prevent another foreground
+        // window from ending the test via macOS occlusion halfway through.
+        win.webContents.setBackgroundThrottling(false)
         const result = await win.webContents.executeJavaScript(`(async () => {
           const wait = ms => new Promise(r => setTimeout(r,ms))
           const until = async fn => {
@@ -104,6 +107,23 @@ async function check() {
           let tracks = []
           let sink
           let manual = true
+          let reflections = 0
+          // Feed a delayed, attenuated copy of the actual reply into the mic
+          // input of the same worklet. The reply still goes to the speakers.
+          const connect = AudioBufferSourceNode.prototype.connect
+          AudioBufferSourceNode.prototype.connect = function(target, ...args) {
+            if (target instanceof AudioWorkletNode && args[1] === 1) {
+              reflections++
+              const delay = this.context.createDelay()
+              delay.delayTime.value = 0.08
+              const gain = this.context.createGain()
+              gain.gain.value = 0.4
+              connect.call(this, delay)
+              delay.connect(gain)
+              gain.connect(target, 0, 0)
+            }
+            return connect.call(this, target, ...args)
+          }
           const feed = buffer => {
             const source = context.createBufferSource()
             source.buffer = buffer
@@ -148,12 +168,14 @@ async function check() {
           await until(() => signal('Listening for a question'))
           feed(question)
           await until(() => button('Stop speaking'))
+          await until(() => reflections > 0)
           const start = performance.now()
           feed(question)
           await until(() => signal('Listening…') && !button('Stop speaking'))
           const interruptedMs = Math.round(performance.now() - start)
           await until(() => button('Stop speaking'))
           await until(() => signal('Listening for a question'))
+          await wait(1800)
           const turns = (await history()) - before
           await until(() => signal('Hey Marvi'))
           feed(clips.combined)
@@ -163,14 +185,25 @@ async function check() {
           const closed = tracks[0].readyState === 'ended'
           button('Hands-free').click()
           await until(() => signal('Hey Marvi'))
+          const former = tracks[0]
+          former.stop() // No ended event. Exercise the stalled-track watchdog.
+          await until(() => tracks[0] !== former && signal('Hey Marvi'))
+          const recovered = tracks[0].readyState === 'live'
           button('End hands-free').click()
           await until(() => button('Hands-free'))
           const ended = tracks[0].readyState === 'ended'
+          button('Hands-free').click()
+          await until(() => signal('Hey Marvi'))
+          const chat = Array.from(document.querySelectorAll('.nav-item')).find(el => el.querySelector('.nav-label')?.textContent === 'Chat')
+          chat.click()
+          await until(() => tracks[0].readyState === 'ended')
           await context.close()
-          return {released, discarded, transcript, ignored, interruptedMs, turns, closed, ended}
+          return {released, discarded, transcript, ignored, interruptedMs, turns, closed, ended, recovered, reflections}
         })()`)
+        win.webContents.setBackgroundThrottling(true)
         console.log(result)
         assert.ok(result.ignored && result.closed && result.ended)
+        assert.ok(result.recovered && result.reflections >= 2)
         assert.equal(result.turns, 4)
         assert.ok(result.interruptedMs < 1500)
         assert.ok(result.released && result.discarded)

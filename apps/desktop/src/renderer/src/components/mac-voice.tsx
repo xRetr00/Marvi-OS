@@ -24,80 +24,83 @@ export function MacVoice({ unavailable }: { unavailable: string }): React.JSX.El
   const running = useRef<Phase>('ready')
   const unsubscribe = useRef<(() => void) | null>(null)
 
+  const mic = useDictation((text) => void answer(text), !unavailable)
+  const { play, silence } = mic
   const interrupt = useCallback(() => {
     generation.current++
     unsubscribe.current?.()
     unsubscribe.current = null
     if (running.current === 'thinking') void window.marvi.cancelChat()
-    if (running.current === 'speaking') void window.marvi.stopReadAloud()
+    if (running.current === 'speaking') silence()
     running.current = 'ready'
     setPhase('ready')
-  }, [])
+  }, [silence])
 
   useEffect(() => () => interrupt(), [interrupt])
 
-  const answer = useCallback(async (text: string) => {
-    const turn = ++generation.current
-    setHeard(text)
-    setReply('')
-    setFailure('')
-    setPhase('thinking')
-    running.current = 'thinking'
-    try {
-      const page = await window.marvi.getChat()
-      if (turn !== generation.current) return
-      if (!page.available)
-        throw new Error('Connect a model in Providers to receive a spoken reply.')
-      const thread = page.threads.find((item) => item.id === page.active_thread)
-      let final = ''
-      let error = ''
-      unsubscribe.current = window.marvi.onChatDelta((event) => {
+  const answer = useCallback(
+    async (text: string) => {
+      const turn = ++generation.current
+      setHeard(text)
+      setReply('')
+      setFailure('')
+      setPhase('thinking')
+      running.current = 'thinking'
+      try {
+        const page = await window.marvi.getChat()
         if (turn !== generation.current) return
-        if (typeof event.delta === 'string') {
-          const delta = event.delta
-          setReply((previous) => previous + delta)
-        }
-        if (event.done) {
-          final = String(event.reply || '')
-          error = String(event.error || '')
-        }
-      })
-      const ok = await window.marvi.streamChat(
-        text,
-        {
-          provider: thread?.selected_provider || undefined,
-          model: thread?.selected_model || undefined,
-          effort: thread?.selected_effort || undefined
-        },
-        { threadId: page.active_thread }
-      )
-      if (turn !== generation.current) return
-      unsubscribe.current?.()
-      unsubscribe.current = null
-      if (!ok || error || !final)
-        throw new Error(error || 'No reply received. Check the selected model.')
-      setReply(final)
-      const speech = markdownToSpeechChunks(final).join(' ')
-      if (speech) {
-        playback.current = speech
-        setPhase('speaking')
-        running.current = 'speaking'
-        await window.marvi.readAloud(speech)
-      }
-    } catch (cause) {
-      if (turn === generation.current)
-        setFailure(cause instanceof Error ? cause.message : 'Voice turn failed.')
-    } finally {
-      if (turn === generation.current) {
+        if (!page.available)
+          throw new Error('Connect a model in Providers to receive a spoken reply.')
+        const thread = page.threads.find((item) => item.id === page.active_thread)
+        let final = ''
+        let error = ''
+        unsubscribe.current = window.marvi.onChatDelta((event) => {
+          if (turn !== generation.current) return
+          if (typeof event.delta === 'string') {
+            const delta = event.delta
+            setReply((previous) => previous + delta)
+          }
+          if (event.done) {
+            final = String(event.reply || '')
+            error = String(event.error || '')
+          }
+        })
+        const ok = await window.marvi.streamChat(
+          text,
+          {
+            provider: thread?.selected_provider || undefined,
+            model: thread?.selected_model || undefined,
+            effort: thread?.selected_effort || undefined
+          },
+          { threadId: page.active_thread }
+        )
+        if (turn !== generation.current) return
         unsubscribe.current?.()
         unsubscribe.current = null
-        running.current = 'ready'
-        setPhase('ready')
+        if (!ok || error || !final)
+          throw new Error(error || 'No reply received. Check the selected model.')
+        setReply(final)
+        const speech = markdownToSpeechChunks(final).join(' ')
+        if (speech) {
+          playback.current = speech
+          setPhase('speaking')
+          running.current = 'speaking'
+          await play(speech)
+        }
+      } catch (cause) {
+        if (turn === generation.current)
+          setFailure(cause instanceof Error ? cause.message : 'Voice turn failed.')
+      } finally {
+        if (turn === generation.current) {
+          unsubscribe.current?.()
+          unsubscribe.current = null
+          running.current = 'ready'
+          setPhase('ready')
+        }
       }
-    }
-  }, [])
-
-  const mic = useDictation(answer, !unavailable)
+    },
+    [play]
+  )
   useEffect(() => {
     if (!mic.active || handsFree) return
     setSeconds(0)
@@ -123,6 +126,11 @@ export function MacVoice({ unavailable }: { unavailable: string }): React.JSX.El
     setHandsFree(true)
     let overlap = ''
     void mic.start({
+      reset() {
+        interrupt()
+        setInSpeech(false)
+        wake(false)
+      },
       closed() {
         interrupt()
         setHandsFree(false)
@@ -205,10 +213,16 @@ export function MacVoice({ unavailable }: { unavailable: string }): React.JSX.El
         {error && <p role="alert">{error}</p>}
       </div>
       <div className="mac-controls">
+        {mic.active && (
+          <p className="mac-device">
+            {mic.device}
+            {handsFree ? ' · Echo cancellation on' : ''}
+          </p>
+        )}
         <p className="mac-hint">
           {handsFree
             ? 'Mic on · Pause to send. Ask follow-ups within 15 seconds or say “Stop listening”.'
-            : 'Hands-free listens for “Hey Marvi” here and sends questions to your Chat model. Headphones help prevent echo.'}
+            : 'Hands-free uses the system microphone and listens here for “Hey Marvi”. Questions go to your Chat model.'}
         </p>
         <div className="mac-actions">
           {handsFree ? (

@@ -5,7 +5,9 @@ persistent threads through the Python Gateway, microphone dictation, local
 Whisper recognition, spoken replies and optional hands-free turns. The
 [native Mac roadmap](MACOS-ROADMAP.md) tracks completed features, remaining
 UI changes, hardware acceptance, platform integrations and distribution.
-Audio reliability and permissions come next.
+The Mac build now uses an AudioWorklet, playback-aware echo cancellation
+and one bounded input recovery attempt. Physical device and permission
+testing remains the next release gate.
 
 2026-09-09: The user reports browser acceptance and authorizes computer use.
 Continuation validates native app control, password-field redaction and worker

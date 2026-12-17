@@ -30,7 +30,7 @@ def main() -> None:
                 return await JSONResponse({"detail": "Forbidden"}, 403)(scope, receive, send)
             if not (
                 path in {"/health", "/runtime", "/models", "/providers", "/chat"}
-                or path in {"/speech/read-aloud", "/speech/stop"}
+                or path in {"/speech/read-aloud", "/speech/render", "/speech/stop"}
                 or path.startswith(("/chat/", "/providers/"))
             ):
                 return await JSONResponse({"detail": "Unavailable on macOS"}, 404)(

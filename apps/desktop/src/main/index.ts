@@ -1826,6 +1826,21 @@ function startApp(): void {
         return false
       }
     })
+    if (macPreview) {
+      ipcMain.handle('marvi:render-mac-speech', async (event, text) => {
+        if (event.sender !== mainWindow?.webContents || !isMarviPage(event.sender.getURL())) {
+          throw new Error('Speech requires the Marvi window.')
+        }
+        const response = await gatewayFetch(`${gateway()}/speech/render`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ text }),
+          signal: AbortSignal.timeout(300_000)
+        })
+        if (!response.ok) throw await gatewayFailure(response, 'Mac speech synthesis failed')
+        return response.arrayBuffer()
+      })
+    }
     ipcMain.handle('marvi:read-aloud', async (_event, text) => {
       if (typeof text !== 'string' || !text.trim()) throw new Error('There is nothing to read')
       desktop.info('Chat Read Aloud requested', { chars: text.length })
@@ -3486,7 +3501,7 @@ function startApp(): void {
         throw cause
       }
     })
-    ipcMain.handle('marvi:push-chat-dictation-audio', async (_event, id, pcm16) => {
+    ipcMain.handle('marvi:push-chat-dictation-audio', async (_event, id, pcm16, reference) => {
       if (typeof id !== 'string' || typeof pcm16 !== 'string') return null
       try {
         const response = await gatewayFetch(
@@ -3494,7 +3509,7 @@ function startApp(): void {
           {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ pcm16 }),
+            body: JSON.stringify({ pcm16, reference }),
             signal: AbortSignal.timeout(30_000)
           }
         )

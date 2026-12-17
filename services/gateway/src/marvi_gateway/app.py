@@ -18,7 +18,7 @@ from uuid import uuid4
 
 import anyio
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from livekit import api
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
@@ -561,6 +561,7 @@ class ChatDictationStart(BaseModel):
 
 class ChatDictationAudio(BaseModel):
     pcm16: str
+    reference: str = Field(default="", max_length=174764)
 
 
 class ChatReply(BaseModel):
@@ -2204,6 +2205,15 @@ def create_app(
         )
         return LiveKitConnection(url=url, room=room, token=token)
 
+    if mac_speech:
+        @app.post("/speech/render")
+        async def render_speech(request: ReadAloudRequest) -> Response:
+            require_voice_available()
+            audio = await anyio.to_thread.run_sync(mac_speech.render, request.text)
+            if not audio:
+                raise HTTPException(status_code=409, detail="Speech rendering stopped")
+            return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
+
     @app.post("/speech/read-aloud", response_model=SpeechResult)
     async def read_aloud(request: ReadAloudRequest) -> SpeechResult:
         require_voice_available()
@@ -2824,7 +2834,7 @@ def create_app(
     @app.post("/chat/dictation/{session_id}/audio")
     async def chat_dictation_audio(session_id: str, body: ChatDictationAudio) -> dict[str, Any]:
         try:
-            return await anyio.to_thread.run_sync(dictation.audio, session_id, body.pcm16)
+            return await anyio.to_thread.run_sync(dictation.audio, session_id, body.pcm16, body.reference)
         except DictationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

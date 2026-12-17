@@ -577,3 +577,13 @@ and release it when leaving Voice. During the 15-second follow-up window,
 speech can reach the selected provider without another wake phrase. Stop
 generation or playback on speech onset to allow immediate interruption.
 Leave background listening disabled pending native controls and acoustic tests.
+
+## ADR-033 — Pair microphone frames with Mac reply playback
+
+Use one AudioWorklet clock for hands-free capture and playback. Direct
+system playback cannot provide sample-aligned reference frames. Keep the
+system voice and render its reply locally, then run SpeexDSP and a playback
+correlation check before speech detection. Keep the existing direct system
+playback for tap-to-talk and Chat. Discard interrupted recordings on device
+loss and allow one foreground hands-free reopen in wake standby. Never
+resume an active conversation on a replacement input without a new wake.

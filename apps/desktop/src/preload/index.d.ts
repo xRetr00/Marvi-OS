@@ -104,6 +104,7 @@ export interface MarviDesktopApi {
   getVoiceSession: () => Promise<{ url: string; room: string; token: string }>
   setVoiceSessionActive: (active: boolean) => Promise<boolean>
   readAloud: (text: string) => Promise<{ played: boolean; cancelled: boolean; seconds: number }>
+  renderMacSpeech: (text: string) => Promise<ArrayBuffer>
   stopReadAloud: () => Promise<boolean>
   getDisplays: () => Promise<Array<{ id: number; label: string; primary: boolean }>>
   getIslandPlacement: () => Promise<IslandPlacement>
@@ -247,7 +248,8 @@ export interface MarviDesktopApi {
   startChatDictation: (language?: string, handsFree?: boolean) => Promise<{ id: string } | null>
   pushChatDictationAudio: (
     id: string,
-    pcm16: string
+    pcm16: string,
+    reference?: string
   ) => Promise<{ kind: string; text: string } | null>
   stopChatDictation: (id: string) => Promise<{ kind: string; text: string } | null>
   cancelChatDictation: (id: string) => Promise<boolean>

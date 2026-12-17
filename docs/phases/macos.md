@@ -44,7 +44,7 @@ A cloud Chat provider receives the text.
 ## Hands-free conversations
 
 After updating an older checkout, rerun `npm run setup:mac` to install the
-Mac VAD dependency. Open **Voice → Hands-free** and allow microphone access.
+Mac voice dependencies and build SpeexDSP. Open **Voice → Hands-free** and allow microphone access.
 Use headphones while testing. Microphone capture and local recognition stay
 on while the Voice page is visible, including during replies.
 
@@ -64,10 +64,28 @@ Wake detection checks the start of the local transcript, including the
 spellings Marvie and Marvy. It requires a pause for recognition. Speech before
 activation stays out of Chat. During a conversation, nearby voices can
 interrupt or send text. The wake phrase does not authenticate the speaker.
-Noise suppression and a matching playback text check can reduce echo, but
-loudspeakers may still interrupt replies. The wake phrase and commands are
+Hands-free pairs the microphone with the actual synthesized reply and runs
+acoustic echo cancellation before speech detection. It also ignores matching
+transcript fragments. Other apps, loudspeakers, distortion or long Bluetooth
+delays can still cause unwanted interruptions. The wake phrase and commands are
 English. This preview has no background listening or streaming transcription.
 See the [native Mac roadmap](../MACOS-ROADMAP.md) for the remaining work.
+
+## Microphone reliability
+
+The active input label appears in Voice. Hands-free shows **Echo cancellation
+on** when capture is active. Marvi follows the system input. If it ends or
+stops providing frames for four seconds, Marvi discards that recording,
+interrupts any reply and tries reopening the default input once. This may
+switch microphones. After recovery, say **Hey Marvi** again. A second failure,
+persistent mute (over three seconds), permission denial or leaving the
+screen stops the session. Tap-to-talk and dictation stop on input failure
+so two devices cannot be combined in a single message.
+
+Mac capture uses AudioWorklet. Hands-free creates a private temporary file
+for the synthesized reply, deleted after the Gateway reads it. Microphone
+samples stay in memory. Chat Read Aloud and tap-to-talk retain direct
+system speech playback. Speech rendering still completes before playback.
 
 ## Use your own provider
 
@@ -98,6 +116,9 @@ Developer ID signature or notarization.
   and checks track release on send and discard. It then checks ignored
   background speech, separate and combined wake phrases, automatic turns,
   interruption, timeout, spoken shutdown and the End hands-free button.
+  It injects an 80 ms delayed copy of the actual reply at 40% amplitude,
+  ends an input track without an event and checks recovery and navigation.
+  Occlusion throttling is disabled only in the synthetic voice test window.
   For a hardware check, grant
   access, repeat the question aloud and verify the microphone indicator goes
   away on finish and discard.
@@ -138,6 +159,43 @@ the listening status, orb, transcript, mic notice and end button together.
 The extracted ZIP passed strict signature verification in a clean directory
 and its bundled VAD and recognizer transcribed the question. Real room echo,
 wake accuracy, microphone permissions and extended use remain unverified.
+
+## Echo and recovery verification
+
+2026-12-17, base d111d568, Apple M4, macOS 27.2.1, Python 3.12.16,
+SpeexDSP 1.2.1, NumPy 2.5.2 and Metal Whisper Base. The extracted ZIP
+passed strict signature verification. The bundled Python and shared library
+reproduced the following controlled results.
+
+- `test_mac_echo_and_interruption` adds three delayed copies of synthesized
+  speech at 80, 101.25 and 140 ms with gains 0.40, 0.11 and 0.05 plus
+  seeded noise. The measured **36.7 dB** reduction compares input and
+  processed energy in this echo-only fixture, including frame suppression.
+  No speech event fired. With a second question starting at 500 ms and
+  playback ending at 900 ms, VAD fired in the frame starting at 760 ms and
+  Whisper returned “What is the capital of France?”
+- A separate accelerated run reused one worker for 60 repetitions with varying
+  noise seeds. Across 345.6 seconds of audio, zero voice events fired. The
+  95th percentile was 1.05 ms per 80 ms batch, with a process peak of
+  56,066,048 bytes. This measures local filtering and VAD, excluding IPC,
+  live input, transcription and generation.
+
+- The final Electron run injected an 80 ms reflection of two real rendered
+  replies. The UI left playback 507 ms after scheduling the interruption
+  (includes 100 ms fixture delay). The input recovered after a simulated
+  track loss, returned to wake standby and released on navigation. The
+  packaged launcher started the local Gateway. A spoken stop during rendering
+  can log “Speech rendering stopped” in Electron while the UI cancels normally.
+  Earlier runs lost capture while testing foreground behavior. The synthetic
+  test now disables occlusion throttling in its window. Production retains
+  stop-on-hide behavior, which needs a separate real desktop check.
+
+**Remaining hardware checks.** Run with built-in speakers at several volumes,
+USB and Bluetooth microphones, headphones and overlapping voices. Change the
+default input, unplug it mid-turn and verify the new device label, fresh wake
+requirement and microphone indicator. Test revoked access, hardware mute,
+lock, sleep and wake. Measure missed interruptions, false wakes, battery use
+and memory over multiple hours before qualifying background listening.
 
 The runtime reports degraded because Windows live voice, vision, room and accounts
 are offline. Browser automation, agent tools, desktop pet, background wake and the

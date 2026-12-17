@@ -9,7 +9,11 @@ work area below the menu bar. Chat uses the existing composer and thread list.
 Voice shows microphone level, remaining recording time, transcript and reply.
 Start speaking requests microphone permission. Finish and send or Discard
 releases capture. Generation and playback have separate stop controls.
-Voice also offers Hands-free. The orb area shows wake standby, speech input,
+Voice also offers Hands-free. The active input label appears above
+the controls with “Echo cancellation on” during hands-free capture. A lost
+input returns the user to wake standby after one successful reopen. Persistent
+mute or repeated failure stops capture and shows a recovery message.
+The orb area shows wake standby, speech input,
 thinking or speaking, with a talk-to-interrupt hint. Transcript and reply
 stay visible between turns. The microphone hint and End hands-free button
 remain visible while armed. Closing or leaving Voice ends capture. Overview

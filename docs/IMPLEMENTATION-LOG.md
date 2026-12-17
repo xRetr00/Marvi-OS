@@ -1,5 +1,17 @@
 # Implementation Log
 
+## 2026-12-17 — Mac microphone recovery and acoustic echo cancellation
+
+- Moved Mac capture to AudioWorklet, paired playback with microphone audio,
+  added SpeexDSP filtering before WebRTC VAD and displayed the active input
+  and echo status. Hands-free retries a lost track once in wake standby.
+- [Verification](phases/macos.md) passed with 631 desktop and 257 focused
+  Gateway tests, including a synthetic room and overlapping speech. The
+  Electron run checked interruption, recovery, stop and navigation. The ZIP
+  passed strict signature verification. Lint reported 110 warnings, no errors.
+- [Open work](MACOS-ROADMAP.md) includes physical device and permission
+  testing, real-room echo and battery measurements and a multi-hour soak.
+
 ## 2026-12-17 — Hands-free Mac conversations
 
 - Added opt-in foreground listening, a local “Hey Marvi” check, WebRTC

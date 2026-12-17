@@ -19,7 +19,8 @@
 
 **macOS Voice and Chat preview** — Apple Silicon supports tap-to-talk and
 optional hands-free conversations with “Hey Marvi”, pause detection and
-voice interruption. It includes
+voice interruption. Hands-free uses a synchronized playback reference for
+acoustic echo cancellation and retries a lost input once. It includes
 Metal-accelerated Whisper, spoken replies and persistent Chat through the
 Python Gateway. With Xcode Command Line Tools, Node 24, npm 11 and uv, run
 `npm ci`, `npm run setup:mac`, `npm run build:mac`, then `npm run chat:mac`
