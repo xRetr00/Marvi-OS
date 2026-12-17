@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { MacDiagnostics, MacPreferences } from '../shared/mac-settings'
 import type { BackgroundAction, BackgroundState } from '../shared/background-voice'
 import type {
   LocationSettings,
@@ -97,6 +98,11 @@ import type { PetPreferences } from '../main/pet-window'
 import type { HotkeyAction, HotkeyReport } from '../shared/hotkeys'
 
 const marvi = {
+  isMac: process.platform === 'darwin',
+  macDiagnostics: (action?: 'ask' | 'privacy'): Promise<MacDiagnostics> =>
+    ipcRenderer.invoke('marvi:mac-audio', action),
+  saveMacPreferences: (patch: Partial<MacPreferences>): Promise<MacPreferences> =>
+    ipcRenderer.invoke('marvi:mac-audio', 'save', patch),
   getLocation: (): Promise<LocationState | null> => ipcRenderer.invoke('marvi:get-location'),
   setLocation: (settings: LocationSettings): Promise<LocationState | null> =>
     ipcRenderer.invoke('marvi:set-location', settings),
@@ -377,7 +383,10 @@ const marvi = {
   },
   clearChat: (threadId?: string): Promise<boolean> =>
     ipcRenderer.invoke('marvi:clear-chat', threadId),
-  startChatDictation: (language?: string, handsFree?: boolean): Promise<{ id: string } | null> =>
+  startChatDictation: (
+    language?: string,
+    handsFree?: boolean
+  ): Promise<{ id: string; input?: string } | null> =>
     ipcRenderer.invoke('marvi:start-chat-dictation', language, handsFree),
   pushChatDictationAudio: (
     id: string,

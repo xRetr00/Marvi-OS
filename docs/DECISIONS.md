@@ -596,3 +596,13 @@ helper, permission request and session lifetime across window changes.
 Reuse Gateway recognition, Chat and local speech synthesis. Give both the
 menu and Island stop authority. Stop on lock, suspend or session change and
 require a fresh opt-in. Keep transcripts out of always-visible status UI.
+
+## ADR-035 — Keep Mac microphone routes independent
+
+The foreground renderer sees origin-scoped Chromium device IDs. The Swift
+background service sees Core Audio UIDs. Device names can repeat and change,
+so matching by label could activate a different microphone. Store two choices
+in the local profile. Default each to the system route and require an explicit
+choice to pin it. Detect missing devices and offer reselection. Share a single
+installed speech voice across both paths. Keep Mac navigation separate while
+reusing Chat, Providers, the voice orb and the permission-checked bridge.

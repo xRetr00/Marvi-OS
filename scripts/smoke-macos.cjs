@@ -13,6 +13,11 @@ process.env.MARVI_HOME = home
 process.env.MARVI_LOG_DIR = join(home, 'logs')
 delete process.env.ELECTRON_RENDERER_URL
 const voice = process.env.MARVI_TEST_VOICE === '1'
+const ui = process.env.MARVI_TEST_MAC_UI === '1'
+if (ui) {
+  app.commandLine.appendSwitch('use-fake-device-for-media-stream')
+  app.commandLine.appendSwitch('use-fake-ui-for-media-stream')
+}
 const background = process.env.MARVI_TEST_BACKGROUND === '1'
 let trayMenu
 if (background) {
@@ -109,6 +114,73 @@ async function checkBackground(win) {
   console.log('Native background voice: hidden Chat reply, Island, menu, lock, sleep and session switch passed')
 }
 
+async function checkUI(win) {
+  const run = code => win.webContents.executeJavaScript(code)
+  const waitFor = async selector => {
+    for (let i = 0; i < 100; i++) {
+      if (await run('!!document.querySelector(' + JSON.stringify(selector) + ')')) return
+      await delay(100)
+    }
+    throw new Error('Missing ' + selector)
+  }
+  const capture = async name => {
+    if (!process.env.MARVI_SCREENSHOTS) return
+    await delay(650)
+    const path = join(process.env.MARVI_SCREENSHOTS, 'ui' + name + '.png')
+    require('node:fs').writeFileSync(path, (await win.webContents.capturePage()).toPNG())
+  }
+  await waitFor('.mx-setup')
+  assert.deepEqual(await run('[...document.querySelectorAll(".mx-nav .nav-label")].map(el => el.textContent)'), ['Voice','Chat','Providers','Setup'])
+  const info = await run('window.marvi.macDiagnostics()')
+  assert.equal(await run("document.querySelector('[data-permission]').dataset.permission"), info.permission)
+  assert.ok(info.voices.length)
+  assert.equal(info.preferences.onboarded, false)
+  await capture('Setup')
+  const input = await run(`document.querySelector('select[aria-label="Microphone"]').options[1]?.value`)
+  if (info.permission === 'granted') assert.ok(input)
+  for (const [label, value, field] of [
+    ['Microphone', input, 'input'],
+    ['Speaking voice', info.voices.find(v => v.name === 'Samantha')?.name || info.voices[0].name, 'voice'],
+    ['Background input', info.inputs[0]?.uid, 'backgroundInput']
+  ]) {
+    if (!value) continue
+    for (const choice of [value, '']) {
+      await run(`{
+        const el = document.querySelector('select[aria-label="${label}"]')
+        el.value = ${JSON.stringify(choice)}
+        el.dispatchEvent(new Event('change', { bubbles: true }))
+      }`)
+      assert.equal((await run('window.marvi.macDiagnostics()')).preferences[field], choice)
+      if (field === 'voice' && choice) {
+        const audio = await run("window.marvi.renderMacSpeech('Hello Marvi').then(buffer => buffer.byteLength)")
+        assert.ok(audio > 44)
+      }
+      if (field === 'input' && choice && info.permission === 'granted') {
+        await run("document.querySelector('.mx-test button').click()")
+        for (let i = 0; i < 100; i++) {
+          if (await run("document.querySelector('.mx-test').innerText.includes('Signal detected')")) break
+          await delay(100)
+        }
+        assert.match(await run("document.querySelector('.mx-test').innerText"), /Signal detected/)
+        assert.equal((await run('window.marvi.getChat()')).messages.length, 0)
+      }
+    }
+  }
+  for (const [i, name] of ['Voice','Chat','Providers'].entries()) {
+    await run(`document.querySelectorAll('.mx-nav')[${i}].click()`)
+    await waitFor('.mx-' + name.toLowerCase() + '-page')
+    await capture(name)
+  }
+  assert.equal((await run('window.marvi.macDiagnostics()')).preferences.onboarded, true)
+  win.setSize(920,620)
+  await run("document.querySelector('.mx-nav').click()")
+  await waitFor('.mac-actions')
+  assert.ok(await run(`[...document.querySelectorAll('.mac-actions button')].every(el =>
+    el.getBoundingClientRect().bottom <= innerHeight && el.getBoundingClientRect().right <= innerWidth)`))
+  await capture('Small')
+  console.log('Mac setup, navigation and audio preferences passed', info.inputs.length, info.voices.length)
+}
+
 async function check() {
   await app.whenReady()
   for (const surface of ['main', 'island']) {
@@ -139,7 +211,9 @@ async function check() {
         "window.marvi.createChatThread('Mac test')"
       )
       assert.ok(thread?.id)
-      if (background) {
+      if (ui) {
+        await checkUI(win)
+      } else if (background) {
         await checkBackground(win)
       } else if (voice) {
         // The fixture uses synthetic tracks only. Prevent another foreground

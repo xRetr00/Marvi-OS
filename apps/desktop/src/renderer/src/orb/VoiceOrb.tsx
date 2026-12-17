@@ -68,7 +68,7 @@ interface Frame {
 
 function draw(ctx: CanvasRenderingContext2D, f: Frame): void {
   ctx.clearRect(0, 0, f.width, f.height)
-  drawGrid(ctx, f.width, f.height)
+  if (!window.marvi?.isMac) drawGrid(ctx, f.width, f.height)
 
   const cx = f.width / 2
   const cy = f.height / 2
@@ -158,8 +158,16 @@ export function VoiceOrb({
 
     // Mood crossfade: the ramp we are leaving, the one we are entering, and
     // how far across. Without this a phase change is a jump cut.
-    let from = RAMPS.idle
-    let to = RAMPS.idle
+    const idle: Ramp = window.marvi?.isMac
+      ? [
+          [0, [99, 70, 218]],
+          [0.45, [214, 124, 255]],
+          [0.72, [139, 190, 255]],
+          [1, [207, 255, 255]]
+        ]
+      : RAMPS.idle
+    let from = idle
+    let to = idle
     let mix = 1
     let mood = 'idle'
 
@@ -191,7 +199,7 @@ export function VoiceOrb({
         // Start the new sweep from wherever the last one had reached, so
         // changing phase twice quickly does not snap back.
         from = mix >= 1 ? to : from
-        to = RAMPS[wanted] ?? RAMPS.idle
+        to = wanted === 'idle' ? idle : (RAMPS[wanted] ?? idle)
         mood = wanted
         mix = 0
       }

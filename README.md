@@ -25,7 +25,10 @@ Metal-accelerated Whisper, spoken replies and persistent Chat through the
 Python Gateway. With Xcode Command Line Tools, Node 24, npm 11 and uv, run
 `npm ci`, `npm run setup:mac`, `npm run build:mac`, then `npm run chat:mac`
 for the optional local MLX model. The app bundle can also use a provider
-you configure. Open **Voice → Hands-free** and allow microphone access.
+you configure. First launch opens **Setup**. You can use text Chat without
+granting microphone access. Choose a microphone, test the signal, preview
+a system voice and select a separate background input. Return with **⌘,**.
+Open **Voice → Hands-free** and allow microphone access.
 Say “Hey Marvi, what is the capital of France?” and pause. Leaving Voice stops
 foreground capture. To keep listening with the window hidden, choose
 **Voice → Background** or **Start Background Listening** in the Mac menu bar.

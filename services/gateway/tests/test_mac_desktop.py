@@ -115,7 +115,7 @@ def test_mac_speech_interrupt(monkeypatch):
     running = threading.Event()
 
     def substitute(command, **kwargs):
-        assert command == [mac_voice.SAY]
+        assert command == [mac_voice.SAY, "-v", "José (Enhanced)"]
         child = popen([sys.executable, "-c", "import time; time.sleep(10)"], **kwargs)
         running.set()
         return child
@@ -123,7 +123,7 @@ def test_mac_speech_interrupt(monkeypatch):
     monkeypatch.setattr(mac_voice.subprocess, "Popen", substitute)
     speech = mac_voice.MacSpeech()
     with ThreadPoolExecutor() as pool:
-        outcome = pool.submit(speech.speak, "This should be interrupted.")
+        outcome = pool.submit(speech.speak, "This should be interrupted.", voice="José (Enhanced)")
         assert running.wait(3)
         assert speech.stop()
         assert outcome.result(timeout=3) == {"cancelled": True}

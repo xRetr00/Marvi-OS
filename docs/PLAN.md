@@ -9,7 +9,8 @@ The Mac build now uses an AudioWorklet, playback-aware echo cancellation
 and one bounded input recovery attempt. Physical device and permission
 testing remains the next release gate. Background voice now runs in a
 supervised Swift helper. Menu-bar and Island controls work with the control
-center hidden. Qualify native voice processing, permissions, system audio
+center hidden. Mac navigation, onboarding, permission diagnostics, audio
+selection and speech preview are implemented. Qualify native voice processing, permissions, system audio
 routes and multi-display behavior before wider distribution.
 
 2026-09-09: The user reports browser acceptance and authorizes computer use.

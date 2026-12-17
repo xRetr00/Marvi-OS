@@ -14,6 +14,16 @@ removes it after reading. The worklet routes only the reply to the speakers
 and batches synchronized mic and reply samples every 80 ms. The Gateway
 validates equal PCM lengths. An omitted reference denotes silence.
 
+The Mac main process owns mac-audio.json in the profile state directory.
+The main window requests diagnostics, microphone authorization and settings
+changes through the preload bridge. Diagnostics read the macOS permission
+state, installed say voices and native helper input list. They do not record.
+An explicit foreground selection uses an exact Chromium device ID. Native
+capture resolves the saved Core Audio UID at startup and checks the audio unit
+route. A missing device requires reselection. Neither path writes the system
+default. Main supplies the voice to both speech endpoints, and the Gateway
+passes it to say as one argument. Empty selections follow system defaults.
+
 An explicit hands_free flag starts SpeexDSP and WebRTC VAD in the Mac worker.
 SpeexDSP processes 20 ms frames with a 320 ms filter tail. A normalized
 correlation check suppresses strongly matching playback while the adaptive

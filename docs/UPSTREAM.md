@@ -1,5 +1,14 @@
 # Upstream Reuse Ledger
 
+## Mac audio settings and UI — 2026-12-17
+
+The helper uses system Core Audio and AudioToolbox from the same Apple SDK
+as background voice. The UI reuses Electron 43.4.1 vibrancy, systemPreferences,
+nativeTheme and the existing Lucide React icons. Voice discovery uses the
+system say executable. No new packages or bundled voices. On SDK or Electron
+upgrades, rebuild the helper, run the Mac UI smoke test and verify permissions
+and device routing on hardware.
+
 ## Apple Silicon Chat
 
 - [CPython](https://github.com/python/cpython) 3.12.16, PSF license, via

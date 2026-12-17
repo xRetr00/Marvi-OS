@@ -1,4 +1,5 @@
 import { execFile, execFileSync, spawn } from 'node:child_process'
+import { MacSettings } from './mac-settings'
 import { MacBackground } from './mac-background'
 import { backgroundLabels } from '../shared/background-voice'
 import { BrowserHost } from './browser-host'
@@ -14,6 +15,7 @@ import {
   ipcMain,
   Menu,
   nativeImage,
+  nativeTheme,
   powerMonitor,
   screen,
   session,
@@ -1230,7 +1232,8 @@ function createMainWindow(): BrowserWindow {
           height: 34,
           symbolColor: '#b8bcc4'
         },
-    backgroundColor: '#050607',
+    vibrancy: macPreview ? 'under-window' : undefined,
+    backgroundColor: macPreview ? '#00000000' : '#050607',
     opacity: windowOpacity(),
     title: 'Marvi OS',
     icon,
@@ -1596,6 +1599,7 @@ function previewAssistantState(state: AssistantState): void {
   if (normalized) publishRuntime(normalized)
 }
 
+let audioSettings: MacSettings | undefined
 let background: MacBackground | undefined
 let foregroundMic = ''
 let screenLocked = false
@@ -1643,8 +1647,30 @@ function setupBackground(): void {
     !app.isPackaged && app.commandLine.hasSwitch('use-fake-device-for-media-stream')
       ? process.env.MARVI_TEST_BACKGROUND_WAV
       : undefined
+  const helper = join(root, 'services/gateway/dist/mac-voice/marvi-mic')
+  const settings = new MacSettings(join(stateDir(), 'mac-audio.json'), helper)
+  audioSettings = settings
+  ipcMain.handle('marvi:mac-audio', async (event, action, patch) => {
+    if (event.sender !== mainWindow?.webContents || !isMarviPage(event.sender.getURL())) {
+      throw new Error('Open Mac audio settings in the main window.')
+    }
+    if (action === 'save') return settings.save(patch)
+    if (action === 'ask' && mainWindow.isVisible())
+      await systemPreferences.askForMediaAccess('microphone')
+    if (action === 'privacy')
+      await shell.openExternal(
+        'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'
+      )
+    return {
+      ...(await settings.hardware()),
+      permission: systemPreferences.getMediaAccessStatus('microphone'),
+      reducedTransparency: nativeTheme.prefersReducedTransparency,
+      preferences: settings.current
+    }
+  })
   background = new MacBackground({
-    helper: join(root, 'services/gateway/dist/mac-voice/marvi-mic'),
+    helper,
+    settings: () => settings.current,
     fixture,
     permission: () =>
       fixture ? Promise.resolve(true) : systemPreferences.askForMediaAccess('microphone'),
@@ -1896,7 +1922,7 @@ function startApp(): void {
       await refreshGatewayRuntime()
     }
     hotkeyBindings = hotkeys.load(stateDir())
-    applyHotkeys()
+    if (!macPreview) applyHotkeys()
     // The updater must stop the detached listener before replacing the build
     // directory. Restore it from the newly packaged binary when Marvi comes
     // back, and do the same after any unexpected whole-process exit. The Run
@@ -1955,7 +1981,7 @@ function startApp(): void {
         const response = await gatewayFetch(`${gateway()}/speech/render`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ text }),
+          body: JSON.stringify({ text, voice: audioSettings?.current.voice }),
           signal: AbortSignal.timeout(300_000)
         })
         if (!response.ok) throw await gatewayFailure(response, 'Mac speech synthesis failed')
@@ -1969,7 +1995,7 @@ function startApp(): void {
         const response = await gatewayFetch(`${gateway()}/speech/read-aloud`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ text }),
+          body: JSON.stringify({ text, voice: audioSettings?.current.voice }),
           signal: AbortSignal.timeout(300_000)
         })
         const value = (await response.json()) as Record<string, unknown>
@@ -3629,7 +3655,7 @@ function startApp(): void {
           foregroundMic = session.id
           updateMicrophones()
         }
-        return session
+        return { ...session, input: audioSettings?.current.input }
       } catch (cause) {
         desktop.warn('Chat dictation could not start', {
           error: cause instanceof Error ? cause.message : String(cause)

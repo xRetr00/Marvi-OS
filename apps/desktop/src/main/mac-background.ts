@@ -6,6 +6,7 @@ import type { BackgroundPhase, BackgroundState } from '../shared/background-voic
 interface Options {
   helper: string
   fixture?: string
+  settings?: () => { backgroundInput: string; voice: string }
   permission: () => Promise<boolean>
   request: (path: string, init: RequestInit) => Promise<Response>
   publish: (state: BackgroundState) => void
@@ -63,14 +64,20 @@ export class MacBackground {
       const { id } = (await response.json()) as { id: string }
       if (epoch !== this.epoch) return this.discard(id)
       this.session = id
-      const child = spawn(this.options.helper, this.options.fixture ? [this.options.fixture] : [])
+      const child = spawn(this.options.helper, this.options.fixture ? [this.options.fixture] : [], {
+        env: { ...process.env, MARVI_INPUT_UID: this.options.settings?.().backgroundInput || '' }
+      })
       this.child = child
       const fail = (): void => {
         if (this.epoch === epoch)
           this.stop('Background voice stopped. Check the audio device and restart.')
       }
       child.on('error', fail)
-      child.on('exit', fail)
+      child.on('exit', (code) => {
+        if (code === 11 && this.epoch === epoch)
+          this.stop('Background input unavailable. Choose a connected device in Setup.')
+        else fail()
+      })
       child.stdin.on('error', fail)
       child.stderr.resume()
       this.heartbeat = setTimeout(fail, 10000)
@@ -193,7 +200,11 @@ export class MacBackground {
       if (!last.done || !last.reply || last.error) throw new Error('No answer')
       this.playback = String(last.reply).slice(0, 12000)
       this.update('speaking')
-      const wav = await this.post('/speech/render', { text: this.playback }, signal)
+      const wav = await this.post(
+        '/speech/render',
+        { text: this.playback, voice: this.options.settings?.().voice },
+        signal
+      )
       const data = Buffer.from(await wav.arrayBuffer())
       if (reply === this.reply) this.child?.stdin.write(data.toString('base64') + '\n')
     } catch {

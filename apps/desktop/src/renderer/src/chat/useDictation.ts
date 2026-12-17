@@ -96,6 +96,7 @@ export function useDictation(
         if (turn !== generation.current) return
         stream = await navigator.mediaDevices.getUserMedia({
           audio: {
+            deviceId: session.input ? { exact: session.input } : undefined,
             channelCount: 1,
             echoCancellation: true,
             noiseSuppression: Boolean(sessionMode),
@@ -206,7 +207,14 @@ export function useDictation(
       } catch (reason) {
         if (turn === generation.current) {
           cancel()
-          setError(reason instanceof Error ? reason.message : 'Microphone access failed.')
+          const name = reason instanceof Error ? reason.name : ''
+          if (bounded && name === 'NotAllowedError') {
+            setError('Microphone access denied. Open Setup to check macOS permissions.')
+          } else if (bounded && (name === 'NotFoundError' || name === 'OverconstrainedError')) {
+            setError('Microphone unavailable. Choose another input in Setup.')
+          } else {
+            setError(reason instanceof Error ? reason.message : 'Microphone access failed.')
+          }
         }
       } finally {
         if (capture.current?.id !== id) {

@@ -25,6 +25,29 @@ launch token. Local Chat uses an isolated profile and SQLite history under
 the existing llama.cpp provider because that adapter accepts local
 OpenAI-compatible endpoints.
 
+## First run and audio settings
+
+Setup opens on first launch. Connect a provider or use the local launcher
+above. **Use text chat** skips microphone setup. After you leave Setup,
+Marvi opens Voice on the next launch. Press **⌘,** to revisit Setup.
+
+- **Microphone access** reads macOS permission status. **Allow microphone**
+  requests access. If denied, open **System Settings → Privacy & Security →
+  Microphone**, enable Marvi and reopen it. For managed restrictions contact
+  your administrator. **Recheck** refreshes diagnostics. Whisper runs locally
+  and does not need Apple Speech Recognition access.
+- **Microphone** selects the input for Chat dictation, tap-to-talk and
+  foreground hands-free. Device names may only appear after granting access.
+  **Test mic** samples the level for up to five seconds, then cancels the
+  local capture without sending a Chat message. Stop it early with **End test**.
+- **Background input** selects the native helper's input independently.
+  Stop listening before changing devices. If the selected route becomes
+  unavailable, reconnect it or select **System default**. Marvi does not
+  change other apps’ audio preferences.
+- **Speaking voice** lists installed system voices. Use the play button to
+  preview or stop. The choice also applies to Voice, background replies and
+  Chat Read Aloud. It does not set the recognition language.
+
 ## Speak to Marvi
 
 Open **Voice**, select **Start speaking** and allow microphone access. Select
@@ -98,7 +121,7 @@ Restart explicitly after resuming. The service does not install a login item.
 End background listening before using foreground dictation. Foreground
 hands-free retains its separate stop-on-hide behavior.
 
-The Swift helper uses AVAudioEngine voice processing and system input.
+The Swift helper uses AVAudioEngine voice processing and the background input.
 The foreground AudioWorklet and SpeexDSP measurements below apply only to
 foreground mode. Physical device qualification for the Swift path is open.
 See the [native Mac roadmap](../MACOS-ROADMAP.md) for the remaining work.
@@ -106,10 +129,10 @@ See the [native Mac roadmap](../MACOS-ROADMAP.md) for the remaining work.
 ## Foreground microphone reliability
 
 The active input label appears in Voice. Hands-free shows **Echo cancellation
-on** when capture is active. Marvi follows the system input. If it ends or
+on** when capture is active. Marvi follows the selected input. If it ends or
 stops providing frames for four seconds, Marvi discards that recording,
-interrupts any reply and tries reopening the default input once. This may
-switch microphones. After recovery, say **Hey Marvi** again. A second failure,
+interrupts any reply and tries reopening the selected input once. System default
+may switch microphones. A pinned input must still be available. After recovery, say **Hey Marvi** again. A second failure,
 persistent mute (over three seconds), permission denial or leaving the
 screen stops the session. Tap-to-talk and dictation stop on input failure
 so two devices cannot be combined in a single message.
@@ -138,6 +161,11 @@ creates `apps/desktop/dist/Marvi-OS-mac-arm64.zip` on Apple Silicon. MLX and
 Qwen weights stay outside the archive. This preview has no hardened runtime,
 Developer ID signature or notarization.
 
+- `MARVI_TEST_MAC_UI=1 npm run test:mac` checks first launch, permission
+  status, remembered selections, speech rendering, navigation and Voice at
+  920 × 620. On an authorized Mac it exercises the meter with fake Chromium
+  audio. Set MARVI_SCREENSHOTS to an existing absolute directory to capture
+  the four pages and the smaller Voice window.
 - `npm run test:mac` checks the compiled windows, private Gateway, thread
   creation and hide/restore using an isolated profile.
 - `npm run chat:mac -- --smoke` also enters a question in the Chat composer,
@@ -262,7 +290,31 @@ Electron 43.4.1, Python 3.12.16, Whisper Base and local four-bit Qwen.
   echo, system power transitions, route changes, Spaces and long-running
   resource use remain open.
 
+### Mac setup and Voice UI verification
+
+2026-12-17, base dcee5fa8, Apple M4, macOS 27.3, Electron 43.4.1,
+Swift 6.4.2, Python 3.12.16 and local MLX Qwen2.5-1.5B-Instruct 4-bit.
+
+- 637 desktop tests and 257 targeted Gateway tests passed. Type checks and
+  the arm64 build passed. Lint had 109 formatting warnings and no errors.
+- Fresh-profile setup matched the reported microphone authorization. The
+  helper found three inputs. The system listed 184 voice entries. Selection
+  and reset passed. The five-second test detected Chromium synthetic audio
+  without adding a message. Selected Samantha speech rendered as WAV.
+- Reviewed Voice, Setup, Chat and Providers at 1180 × 760 and Voice at
+  920 × 620. The local composer streamed a Paris answer. The native fixture
+  passed hidden-window Chat, menu bar, Island and simulated shutdown events.
+- The extracted app and helper passed strict signature checks. The bundled
+  helper listed inputs and bundled Python synthesized speech. The packaged
+  local launcher reached Gateway startup. Signing is ad hoc.
+- Two foreground synthetic runs timed out waiting for a spoken reply.
+  Two subsequent runs passed the full sequence with two simulated echoes,
+  four conversation messages, track recovery and release. Interruption took
+  514 ms with event tracing and 410 ms without it, measured from scheduling
+  synthetic speech to leaving playback. The timeout cause remains unresolved.
+- Physical capture, pinned native voice-processing routes, actual TCC
+  permission prompts, speaker leakage and hardware unplug remain unverified.
+
 The runtime reports degraded because Windows live voice, vision, room and accounts
 are offline. Browser automation, agent tools, desktop pet and the
-Windows updater remain unavailable. Some shared screens still show Windows
-controls. Intel, Windows and cloud provider calls were not tested in this pass.
+Windows updater remain unavailable. Mac navigation omits these controls. Intel, Windows and cloud provider calls were not tested in this pass.

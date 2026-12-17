@@ -223,7 +223,7 @@ export function Sessions({
           </UiTooltip>
           <button onClick={onExit} type="button">
             <AbstractIcon name="back" size={14} />
-            {t('CONTROL CENTER', locale)}
+            {globalThis.window?.marvi?.isMac ? 'VOICE' : t('CONTROL CENTER', locale)}
           </button>
         </footer>
       </aside>

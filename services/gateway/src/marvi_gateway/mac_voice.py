@@ -239,22 +239,22 @@ class MacSpeech:
         with self.lock:
             return self._stop()
 
-    def render(self, text: str) -> bytes:
+    def render(self, text: str, voice: str = "") -> bytes:
         # A private file is required for say to finalize the WAV header.
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "reply.wav"
-            result = self.speak(text, output)
+            result = self.speak(text, output, voice)
             if result.get("cancelled") or result.get("error"):
                 return b""
             return output.read_bytes()
 
-    def speak(self, text: str, output: Path | None = None) -> dict:
+    def speak(self, text: str, output: Path | None = None, voice: str = "") -> dict:
         # Strip embedded Apple speech directives, including pauses and rate changes.
         plain = re.sub(r"\[\[.*?\]\]", " ", text, flags=re.S).replace("[[", " ")
         started = time.monotonic()
         with self.lock:
             self._stop()
-            args = [SAY]
+            args = [SAY, "-v", voice] if voice else [SAY]
             if output:
                 args.extend(["-o", output, "--data-format=LEI16@16000"])
             child = subprocess.Popen(

@@ -35,6 +35,13 @@ const STARTER_PROMPTS = [
 
 function EmptyState(): React.JSX.Element {
   const locale = useStore($interfaceLocale)
+  const prompts = globalThis.window?.marvi?.isMac
+    ? [
+        { code: 'WRITE', text: 'Help me draft a short email.' },
+        { code: 'LEARN', text: 'Explain a topic to me step by step.' },
+        STARTER_PROMPTS[2]
+      ]
+    : STARTER_PROMPTS
   return (
     <div className="chat-empty">
       {/* Branding, and the only place it appears at this size: an empty thread
@@ -47,9 +54,13 @@ function EmptyState(): React.JSX.Element {
         </span>
       </div>
       <h2>{t('What should we work through?', locale)}</h2>
-      <p>{t('One assistant across voice, memory, tools, and the room.', locale)}</p>
+      <p>
+        {globalThis.window?.marvi?.isMac
+          ? 'Type a message or use the microphone to dictate.'
+          : t('One assistant across voice, memory, tools, and the room.', locale)}
+      </p>
       <div className="chat-starters" aria-label={t('Starter prompts', locale)}>
-        {STARTER_PROMPTS.map((prompt) => (
+        {prompts.map((prompt) => (
           <ThreadPrimitive.Suggestion
             key={prompt.code}
             method="replace"

@@ -6,7 +6,17 @@ The control center uses standard macOS window controls above the renderer.
 Closing hides the window. Dock activation and Open Marvi OS in the menu bar
 restore it. The menu omits the Windows pet command. The Island uses the display
 work area below the menu bar. Chat uses the existing composer and thread list.
-Voice shows microphone level, remaining recording time, transcript and reply.
+The Mac navigation contains Voice (⌘1), Chat (⌘2), Providers (⌘3) and
+Setup (⌘,). First launch opens Setup. Moving to another section dismisses
+onboarding. Setup offers text-only use, provider configuration, system
+microphone access, local recognition status, audio selectors and a level test.
+The sidebar reports Gateway availability independently of Windows services.
+
+The Mac window uses native vibrancy and translucent CSS panels. Reduce
+Transparency selects opaque panels. The particle orb respects reduced motion,
+uses a cool idle palette and responds to microphone level. Text identifies
+the current phase, time remaining, transcript and reply. Voice keeps input
+and speech selectors in the control panel, disabled during active turns.
 Start speaking requests microphone permission. Finish and send or Discard
 releases capture. Generation and playback have separate stop controls.
 Voice also offers Hands-free. The active input label appears above
@@ -17,7 +27,6 @@ The orb area shows wake standby, speech input,
 thinking or speaking, with a talk-to-interrupt hint. Transcript and reply
 stay visible between turns. The microphone hint and End hands-free button
 remain visible while armed. Closing or leaving Voice ends foreground capture.
-Overview labels the Mac input “Voice input”.
 
 **Background** is a separate, explicit action. The Voice panel explains
 that capture survives hiding the window and offers a stop control. The
@@ -27,7 +36,7 @@ stop action. The Dynamic Island replaces the idle line with a microphone
 indicator, phase, Mic off and a contextual Interrupt button. Only status
 crosses to the Island. Confirmation cards retain priority. The line returns
 when background listening stops. See the [Mac roadmap](MACOS-ROADMAP.md)
-for the remaining settings, Island, onboarding and accessibility changes.
+for the remaining Island, appearance and accessibility checks.
 
 The Gateway reports ready while unsupported components remain offline.
 Overall status is degraded until the other components are available.

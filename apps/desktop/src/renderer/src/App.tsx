@@ -101,6 +101,7 @@ import { AbstractIcon, type AbstractIconName } from './components/abstract-icon'
 import { CalendarCard, VoiceActivityCard } from './components/voice-cards'
 import { MicIsland } from './components/background-voice'
 import { useBackgroundVoice } from './components/use-background-voice'
+import { MacShell } from './components/mac-shell'
 import { MacVoice } from './components/mac-voice'
 import { VoiceStatus } from './components/voice-status'
 import { MessageTiming } from './components/message-timing'
@@ -3211,7 +3212,13 @@ function ProviderCard({
       ) : null}
 
       <button className="phase" type="button" onClick={() => setOpen(!open)}>
-        {open ? 'Close' : provider.configured ? 'Edit' : 'Connect'}
+        {open
+          ? 'Close'
+          : provider.configured
+            ? 'Edit'
+            : window.marvi?.isMac && provider.accessPath === 'local'
+              ? 'Edit endpoint'
+              : 'Connect'}
       </button>
 
       {open ? (
@@ -3231,7 +3238,10 @@ function ProviderCard({
             <>
               <small>
                 <Tr text="Marvi never sees your password. Sign-in happens on the provider's own page in your browser; Marvi only receives the result" />
-                {oauth.encrypted_at_rest ? ', encrypted to this Windows account' : ''}.
+                {oauth.encrypted_at_rest && !window.marvi?.isMac
+                  ? ', encrypted to this Windows account'
+                  : ''}
+                .
               </small>
               {oauth.client_id_set ? null : (
                 <small className="provider-cooldown">
@@ -7520,6 +7530,13 @@ export default function App(): React.JSX.Element {
   useStore($interfaceLocale)
   const surface = new URLSearchParams(window.location.search).get('surface')
   if (surface === 'island') return <IslandSurface />
+  if (window.marvi?.isMac) {
+    return (
+      <TooltipProvider>
+        <MacShell brand={<BrandIcon />} providers={<ProvidersPanel />} />
+      </TooltipProvider>
+    )
+  }
   return (
     <TooltipProvider>
       <HapticsProvider>

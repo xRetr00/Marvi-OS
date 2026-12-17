@@ -1,6 +1,57 @@
 // App-owned Core Audio client. EOF closes the microphone if Electron exits.
 import AVFoundation
 import AppKit
+import CoreAudio
+import AudioToolbox
+
+// Core Audio UIDs are stable across launches. Device IDs are process-local.
+struct Input: Encodable {
+    let uid: String
+    let name: String
+    let id: AudioDeviceID
+}
+
+func inputs() -> [Input] {
+    var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDevices,
+        mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+    let system = AudioObjectID(kAudioObjectSystemObject)
+    var size: UInt32 = 0
+    guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr else { return [] }
+    var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+    guard !ids.isEmpty, AudioObjectGetPropertyData(system, &address, 0, nil, &size, &ids) == noErr else { return [] }
+    return ids.compactMap { id in
+        var streams = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams,
+            mScope: kAudioDevicePropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectGetPropertyDataSize(id, &streams, 0, nil, &size) == noErr, size > 0 else { return nil }
+        func read(_ selector: AudioObjectPropertySelector) -> String? {
+            var property = AudioObjectPropertyAddress(mSelector: selector,
+                mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            var value: Unmanaged<CFString>?
+            var bytes = UInt32(MemoryLayout.size(ofValue: value))
+            guard AudioObjectGetPropertyData(id, &property, 0, nil, &bytes, &value) == noErr else { return nil }
+            return value?.takeRetainedValue() as String?
+        }
+        guard let name = read(kAudioObjectPropertyName), let uid = read(kAudioDevicePropertyDeviceUID) else { return nil }
+        return Input(uid: uid, name: name, id: id)
+    }
+}
+
+if CommandLine.arguments.dropFirst().first == "--inputs" {
+    FileHandle.standardOutput.write(try JSONEncoder().encode(inputs()))
+    exit(0)
+}
+
+func route(_ input: AVAudioInputNode, to uid: String) {
+    guard var device = inputs().first(where: { $0.uid == uid })?.id,
+          let unit = input.audioUnit else { exit(11) }
+    var bytes = UInt32(MemoryLayout.size(ofValue: device))
+    var actual = AudioDeviceID(0)
+    guard AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,
+                               kAudioUnitScope_Global, 1, &device, bytes) == noErr,
+          AudioUnitGetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,
+                               kAudioUnitScope_Global, 1, &actual, &bytes) == noErr,
+          actual == device else { exit(11) }
+}
 
 func emit(_ message: String) {
     FileHandle.standardOutput.write(Data((message + "\n").utf8))
@@ -87,6 +138,9 @@ do {
         let input = engine.inputNode
         // Keep playback and capture in Apple's duplex voice-processing unit.
         try input.setVoiceProcessingEnabled(true)
+        if let uid = ProcessInfo.processInfo.environment["MARVI_INPUT_UID"], !uid.isEmpty {
+            route(input, to: uid)
+        }
         let format = input.outputFormat(forBus: 0)
         let capture = Capture(format)
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in

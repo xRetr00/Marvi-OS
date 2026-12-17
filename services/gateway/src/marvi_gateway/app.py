@@ -280,6 +280,7 @@ class LiveKitConnection(BaseModel):
 
 
 class ReadAloudRequest(BaseModel):
+    voice: str = Field(default="", max_length=128)
     text: str = Field(min_length=1, max_length=12_000)
 
 
@@ -2209,7 +2210,7 @@ def create_app(
         @app.post("/speech/render")
         async def render_speech(request: ReadAloudRequest) -> Response:
             require_voice_available()
-            audio = await anyio.to_thread.run_sync(mac_speech.render, request.text)
+            audio = await anyio.to_thread.run_sync(mac_speech.render, request.text, request.voice)
             if not audio:
                 raise HTTPException(status_code=409, detail="Speech rendering stopped")
             return Response(audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
@@ -2218,7 +2219,7 @@ def create_app(
     async def read_aloud(request: ReadAloudRequest) -> SpeechResult:
         require_voice_available()
         if mac_speech:
-            return SpeechResult(**await anyio.to_thread.run_sync(mac_speech.speak, request.text))
+            return SpeechResult(**await anyio.to_thread.run_sync(mac_speech.speak, request.text, None, request.voice))
         outcome = await anyio.to_thread.run_sync(
             lambda: one_shot.speak(request.text, purpose="read_aloud")
         )

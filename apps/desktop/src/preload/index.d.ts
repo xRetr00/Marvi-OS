@@ -1,3 +1,4 @@
+import type { MacDiagnostics, MacPreferences } from '../shared/mac-settings'
 import type { BackgroundAction, BackgroundState } from '../shared/background-voice'
 import type {
   LocationSettings,
@@ -97,6 +98,9 @@ import type { PetPreferences } from '../main/pet-window'
 import type { HotkeyAction, HotkeyReport } from '../shared/hotkeys'
 
 export interface MarviDesktopApi {
+  isMac: boolean
+  macDiagnostics: (action?: 'ask' | 'privacy') => Promise<MacDiagnostics>
+  saveMacPreferences: (patch: Partial<MacPreferences>) => Promise<MacPreferences>
   getVersion: () => Promise<string>
   getBuildInfo: () => Promise<MarviBuildInfo>
   showMain: () => void
@@ -249,7 +253,10 @@ export interface MarviDesktopApi {
   cancelChat: () => Promise<boolean>
   onChatDelta: (listener: (event: Record<string, unknown>) => void) => () => void
   clearChat: (threadId?: string) => Promise<boolean>
-  startChatDictation: (language?: string, handsFree?: boolean) => Promise<{ id: string } | null>
+  startChatDictation: (
+    language?: string,
+    handsFree?: boolean
+  ) => Promise<{ id: string; input?: string } | null>
   pushChatDictationAudio: (
     id: string,
     pcm16: string,

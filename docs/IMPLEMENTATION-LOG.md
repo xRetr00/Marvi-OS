@@ -1,5 +1,19 @@
 # Implementation Log
 
+## 2026-12-17 — Mac setup and Voice controls
+
+- Added Mac navigation, first-run setup, permission diagnostics, a timed
+  microphone check and system speech preview. Reworked Voice around the
+  particle orb and translucent audio controls. Removed Windows-only sections
+  from Mac navigation. Windows keeps the existing control center.
+- Saved foreground and native input choices independently. Applied the system
+  voice choice to generated replies, previews and Chat Read Aloud.
+- [Verification](phases/macos.md) covers 637 desktop and 257 Gateway tests,
+  UI smoke, local Chat, Swift background listening and the packaged launcher.
+  Two synthetic hands-free timeouts preceded two passing reruns.
+  [Remaining work](MACOS-ROADMAP.md) includes physical device qualification,
+  accessibility, appearance and release signing.
+
 ## 2026-12-17 — Swift background voice, menu bar and Dynamic Island
 
 - Added an opt-in native microphone and playback helper supervised by

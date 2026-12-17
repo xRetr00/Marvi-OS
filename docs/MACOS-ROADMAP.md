@@ -16,7 +16,9 @@ after testing accessibility, resource use and window behavior.
 
 | Area | Implemented | Remaining checks or limitations |
 | --- | --- | --- |
-| Shell | arm64 app, menu bar, Dock restore, window controls, Island below menu bar | Preview signing, Windows-only settings still visible in places |
+| Shell | arm64 app, menu bar, Dock restore, window controls, Island below menu bar | Preview signing, appearance and accessibility qualification |
+| Mac UI | First-run Setup, four Mac sections, keyboard shortcuts, glass Voice layout and capability status | Light appearance, localization, native menus and VoiceOver checks |
+| Audio setup | Permission status and recovery, five-second signal check, separate foreground and background input choices, installed voice preview | Validate live TCC prompts, device routing and removal on hardware |
 | Gateway | Bundled Python, per-launch token, loopback, SQLite threads, process supervision | Crash recovery and upgrades on clean machines |
 | Chat | Streaming text, provider selection, local MLX launcher | MLX and model are separate. Test cloud providers and Keychain migration |
 | Voice | Tap-to-talk, Chat dictation, Metal Whisper, interruptible system speech, optional foreground hands-free | Synthetic input tested. Physical audio, echo and noise qualification remain open |
@@ -26,27 +28,25 @@ after testing accessibility, resource use and window behavior.
 
 ## Remaining milestones, in order
 
-1. **Audio reliability and privacy.** Test built-in, USB and Bluetooth routes,
+1. **Audio reliability and privacy.** Investigate intermittent timeouts
+   waiting for spoken replies in the foreground smoke test. Test built-in, USB and Bluetooth routes,
    denied and revoked permission, unplug, lock, wake and repeated sessions.
    Measure false wakes per hour, missed phrases, cutoff rate, interruption
    delay, memory and battery use with headphones and speakers. Compare a
    dedicated on-device wake detector with the current transcript check.
    Compare native Core Audio voice processing against the shipped
-   AudioWorklet and SpeexDSP path on the same devices. Add explicit input
-   selection and route-change UI after validating system-default recovery. Require a multi-hour
+   AudioWorklet and SpeexDSP path on the same devices. Check pinned inputs and
+   system-default recovery after route changes. Require a multi-hour
    soak without self-triggered replies or leaked microphone access.
 2. **Native voice and Island qualification.** Compare the Swift helper with
    foreground capture on the same hardware. Verify real lock, sleep, fast
    user switching, route loss, permissions and microphone-indicator cleanup.
    Test Spaces, fullscreen, external displays and the notch. Stream recognition
-   and playback and add voice selection and language controls. Keep background
+   and playback and add recognition language controls. Keep background
    listening off by default.
-3. **Mac UI and onboarding.** Hide unsupported Windows controls, replace
-   degraded aggregate status with capability-specific health, add model
-   setup, microphone diagnostics and permission recovery. Provide standard
-   menus, shortcuts, keyboard navigation, VoiceOver labels, contrast,
-   reduced motion and localized layouts. Check the minimum window size and
-   light and dark appearances with screenshots.
+3. **Mac UI qualification.** Complete standard menus and localized layouts.
+   Test full keyboard navigation, VoiceOver, contrast and reduced motion.
+   Add a light appearance and check both themes at minimum window size.
 4. **Local inference and storage.** Add managed model downloads with hashes,
    progress, disk checks and removal. Supervise an authenticated local server,
    store secrets in Keychain and test offline start, failed launches, profile

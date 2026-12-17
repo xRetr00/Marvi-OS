@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { AudioLines, Cpu, SlidersHorizontal, Radio } from 'lucide-react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { useDictation } from '../chat/useDictation'
 import { markdownToSpeechChunks } from '../chat/speech-text'
 import { VoiceOrb } from '../orb'
@@ -11,7 +12,17 @@ import './mac-voice.css'
 type Phase = 'ready' | 'thinking' | 'speaking'
 
 /** Explicit voice turns share the Chat transcript and provider selection. */
-export function MacVoice({ unavailable }: { unavailable: string }): React.JSX.Element {
+export function MacVoice({
+  unavailable,
+  equipment,
+  setup,
+  model
+}: {
+  unavailable: string
+  equipment?: (disabled: boolean) => ReactNode
+  setup?: () => void
+  model?: string
+}): React.JSX.Element {
   const background = useBackgroundVoice()
   const armed = background.phase !== 'off'
   const [phase, setPhase] = useState<Phase>('ready')
@@ -187,75 +198,62 @@ export function MacVoice({ unavailable }: { unavailable: string }): React.JSX.El
                 ? 'Speaking'
                 : 'Microphone off'
   const error = unavailable || background.error || mic.error || failure
-  if (armed) {
-    const talking = background.phase === 'thinking' || background.phase === 'speaking'
-    return (
-      <section className="mac-voice" aria-label="Background voice">
-        <div className="mac-field">
-          <VoiceOrb
-            active={true}
-            level={0}
-            phase={
-              background.phase === 'speaking'
-                ? 'speaking'
-                : background.phase === 'thinking'
-                  ? 'thinking'
-                  : 'listening'
-            }
-          />
-          <span className="mac-signal" role="status">
-            {backgroundLabels[background.phase]}
-          </span>
-        </div>
-        <div className="mac-transcript">
-          <p>
-            Background voice stays on when you hide this window. Say “Hey Marvi” to ask a question
-            or “Stop listening” to turn off the mic.
-          </p>
-        </div>
-        <div className="mac-actions">
-          {talking && (
-            <button onClick={() => void window.marvi.backgroundVoice('interrupt')}>
-              Interrupt reply
-            </button>
-          )}
-          <button className="mac-cancel" onClick={() => void window.marvi.backgroundVoice('stop')}>
-            Stop background listening
-          </button>
-        </div>
-      </section>
-    )
-  }
+  const talking = background.phase === 'thinking' || background.phase === 'speaking'
+  const display = armed ? backgroundLabels[background.phase] : status
+  const live = armed || mic.active || busy || working
   return (
     <section className="mac-voice" aria-label="Mac voice">
+      <header className="mx-bar">
+        <div>
+          <h1>Voice</h1>
+          <span className="mac-signal" role="status">
+            <i data-online={live} />
+            {display}
+          </span>
+        </div>
+        <button
+          className="mx-icon"
+          aria-label="Audio settings"
+          title="Audio settings"
+          onClick={setup}
+        >
+          <SlidersHorizontal size={17} />
+        </button>
+      </header>
       <div className="mac-field">
-        <VoiceOrb active={mic.active || phase === 'speaking'} level={mic.level} phase={state} />
-        <span className="mac-signal" role="status">
-          {status}
-        </span>
+        <div className="mx-planet" data-active={live}>
+          <VoiceOrb
+            active={live}
+            level={mic.level}
+            phase={armed ? (talking ? background.phase : 'listening') : state}
+          />
+        </div>
+        <div className="mx-model mx-card">
+          <Cpu size={15} />
+          <span>{model || 'Choose a model in Providers'}</span>
+        </div>
+        <div className="mx-model mx-engine mx-card">
+          <AudioLines size={15} />
+          {unavailable ? 'Recognition offline' : 'Whisper · Metal'}
+        </div>
+        <div className="mac-transcript" aria-live="polite">
+          {!armed && heard && (
+            <p>
+              <b>You</b>
+              {heard}
+            </p>
+          )}
+          {!armed && reply && (
+            <p>
+              <b>Marvi</b>
+              {reply}
+            </p>
+          )}
+          {error && !armed && <p role="alert">{error}</p>}
+        </div>
       </div>
-      <div className="mac-transcript" aria-live="polite">
-        {heard && (
-          <p>
-            <b>You</b>
-            {heard}
-          </p>
-        )}
-        {reply && (
-          <p>
-            <b>Marvi</b>
-            {reply}
-          </p>
-        )}
-        {!heard && !error && !handsFree && (
-          <p>
-            Speak for up to 30 seconds. Finish to send the transcript to your Chat model and hear
-            the reply.
-          </p>
-        )}
-        {error && <p role="alert">{error}</p>}
-      </div>
-      <div className="mac-controls">
+      <div className="mac-controls mx-card">
+        {equipment?.(live)}
         {mic.active && (
           <p className="mac-device">
             {mic.device}
@@ -263,12 +261,28 @@ export function MacVoice({ unavailable }: { unavailable: string }): React.JSX.El
           </p>
         )}
         <p className="mac-hint">
-          {handsFree
-            ? 'Mic on · Pause to send. Ask follow-ups within 15 seconds or say “Stop listening”.'
-            : 'Hands-free listens here. Background listens even when hidden. Say “Hey Marvi” to send questions to your Chat model.'}
+          {armed
+            ? 'Listening in the background. Say “Hey Marvi” or “Stop listening”.'
+            : handsFree
+              ? 'Mic on · Pause to send. Ask follow-ups within 15 seconds or say “Stop listening”.'
+              : 'Hands-free listens here. Background listens even when hidden. Say “Hey Marvi” to send questions to your Chat model.'}
         </p>
         <div className="mac-actions">
-          {handsFree ? (
+          {armed ? (
+            <>
+              {talking && (
+                <button onClick={() => void window.marvi.backgroundVoice('interrupt')}>
+                  Interrupt reply
+                </button>
+              )}
+              <button
+                className="mac-cancel"
+                onClick={() => void window.marvi.backgroundVoice('stop')}
+              >
+                Stop background listening
+              </button>
+            </>
+          ) : handsFree ? (
             <>
               {busy && (
                 <button onClick={interrupt}>
@@ -310,6 +324,7 @@ export function MacVoice({ unavailable }: { unavailable: string }): React.JSX.El
                 disabled={working || Boolean(unavailable)}
                 onClick={enableHandsFree}
               >
+                <AudioLines size={16} />
                 Hands-free
               </button>
               <button
@@ -317,6 +332,7 @@ export function MacVoice({ unavailable }: { unavailable: string }): React.JSX.El
                 disabled={working || Boolean(unavailable)}
                 onClick={() => void window.marvi.backgroundVoice('start')}
               >
+                <Radio size={16} />
                 Background
               </button>
             </>
