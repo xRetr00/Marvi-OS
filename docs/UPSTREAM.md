@@ -1,5 +1,17 @@
 # Upstream Reuse Ledger
 
+## Apple Silicon Chat
+
+- [CPython](https://github.com/python/cpython) 3.12.16, PSF license, via
+  [python-build-standalone](https://github.com/astral-sh/python-build-standalone)
+  build 20261215 from uv 0.13.17. The package stages the managed interpreter
+  without user packages. Update the Python pin in scripts/mac-python.cjs and
+  verify the bundled app. Gateway dependencies reuse the workspace lock.
+- [MLX LM](https://github.com/ml-explore/mlx-lm) 0.32.2, MIT, unmodified
+  optional CLI server. [Qwen2.5-1.5B-Instruct-4bit](https://huggingface.co/mlx-community/Qwen2.5-1.5B-Instruct-4bit)
+  revision 8b403126fc14f14cfc99bb4cfa72ecbc129ea677, Apache-2.0. Update the
+  launcher pins and repeat the real composer test. Neither ships in the ZIP.
+
 ## macOS desktop build
 
 The lockfile includes the unmodified Darwin binaries of [esbuild](https://github.com/evanw/esbuild)

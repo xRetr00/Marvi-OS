@@ -1123,12 +1123,13 @@ def create_app(
     account_service: ComposioAccounts | None = None,
     announcer_service: Announcer | None = None,
     browser_service: BrowserWorkspace | None = None,
+    desktop_chat: bool = False,
 ) -> FastAPI:
     product_version = version or read_version()
     # Before anything opens a database or a log: move whatever is still in the
     # old space-named folder. Someone's memory and identity live in there, and
     # silently starting fresh would look exactly like data loss.
-    moved = paths.migrate_legacy()
+    moved = [] if desktop_chat else paths.migrate_legacy()
     # Saved GUI settings become environment variables before anything reads
     # them, so the registry still has exactly one source of truth.
     provider_config.load_into_environ()
@@ -1390,6 +1391,9 @@ def create_app(
     # indicator a lie in the one direction that matters.
     meetings.recover()
     meetings.board = jobs_store
+    if desktop_chat:
+        tools = ToolRegistry()
+        chat = Chat(store=ChatStore(), client=provider_client, identity=identity, text_only=True)
     if tools is not None:
         tool_registry = tools
     else:
@@ -1659,11 +1663,15 @@ def create_app(
                 browser_holder[0] = BrowserWorkspace(workspace=Workspace())
             return browser_holder[0]
 
-    if browser_enabled() or browser_service is not None:
+    if not desktop_chat and (browser_enabled() or browser_service is not None):
         register_workspace_browser_tools(tool_registry, get_browser, provider_client)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        if desktop_chat:
+            parent.watch()
+            yield
+            return
         # The background mind starts with the Gateway and stops with it, so a
         # restart never leaves an orphaned scheduler ticking.
         # asyncio reports unretrieved task exceptions to a stderr nobody reads.
@@ -2084,6 +2092,20 @@ def create_app(
         runtime_store.expire_transients()
         if sidecar is not None:
             runtime_store.observe_room_event(drain_room_events())
+        if desktop_chat:
+            return RuntimeStatus(
+                version=product_version,
+                pid=os.getpid(),
+                state="degraded",
+                components={
+                    "gateway": ComponentStatus(state="ready", detail="Chat Gateway online"),
+                    **{
+                        name: ComponentStatus(state="offline", detail="Unavailable on macOS")
+                        for name in ("livekit", "voice", "vision", "accounts", "room")
+                    },
+                },
+                assistant=runtime_store.assistant.model_copy(update={"caption": "Chat"}),
+            )
         resources = sync_resource_mode()
         livekit_ready = False if resources["low_resource"] else livekit_is_ready()
         components = {
@@ -2465,7 +2487,7 @@ def create_app(
         # `delegated_status` replaces the coder-only one.
         subagents.register_subagent_tools(tool_registry, subagent_runner)
 
-    if chat is not None:
+    if chat is not None and not desktop_chat:
         chat.dispatch = dispatch_for_chat
         chat.tool_schemas = lambda: schemas_from_registry(
             tool_registry,
@@ -2554,7 +2576,7 @@ def create_app(
             )
             return heard
 
-    if chat is not None:
+    if chat is not None and not desktop_chat:
         telegram_bridge = TelegramBridge(
             chat,
             journal=journal,
@@ -6123,4 +6145,4 @@ def create_app(
     return app
 
 
-app = create_app()
+app = create_app(desktop_chat=os.environ.get("MARVI_DESKTOP_CHAT") == "1")

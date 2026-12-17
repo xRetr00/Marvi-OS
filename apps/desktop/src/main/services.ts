@@ -1,3 +1,4 @@
+import { createInterface } from 'node:readline'
 import { type ChildProcess, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -88,6 +89,7 @@ export interface ServiceSpec {
   /** Skip silently when false — an optional service, not a failure. */
   when?: () => boolean
   env?: Record<string, string>
+  onStdoutLine?: (line: string) => void
   /** Where this installation lives, so another checkout is left alone. */
   installRoot?: string
   /** Called once the child exists, with its PID, so the launch can record it. */
@@ -215,6 +217,11 @@ export class Service {
     // this child owns it, and the record is what the next launch reads instead
     // of guessing from parent PIDs. See `ownership`.
     if (child.pid) this.spec.onStarted?.(this.spec.name, child.pid)
+    if (this.spec.onStdoutLine && child.stdout) {
+      createInterface({ input: child.stdout }).on('line', (line) => {
+        if (this.child === child) this.spec.onStdoutLine?.(line)
+      })
+    }
     child.stdout?.on('data', (chunk: Buffer) => this.log(chunk.toString()))
     child.stderr?.on('data', (chunk: Buffer) => this.log(chunk.toString()))
 

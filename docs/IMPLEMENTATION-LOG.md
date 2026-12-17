@@ -1,5 +1,15 @@
 # Implementation Log
 
+## 2026-12-17 — Apple Silicon Gateway and Chat
+
+- Added a private, supervised Python Gateway and a text-only profile for the
+  existing chat service. Bundled Python with the app and added an opt-in MLX
+  launcher using a separate local profile.
+- The [Mac verification](phases/macos.md) passed with 627 desktop tests and
+  253 Gateway tests. Verified a real streamed response through the Chat
+  composer and checked transcript persistence. The packaged app started its
+  own Gateway. Lint reported 107 existing formatting warnings and no errors.
+
 ## 2026-12-17 — macOS desktop preview
 
 - Added the [offline Mac shell](phases/macos.md), menu bar and Application

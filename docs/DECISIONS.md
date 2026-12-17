@@ -551,3 +551,11 @@ Reuse the existing renderer and build a local app with ad hoc signing. Keep
 Gateway access disabled until the service stack and its ownership checks have
 been validated on macOS. This also keeps the preview from sending credentials
 to an unrelated process on the default port.
+
+## ADR-030 — Enable the Mac Chat Gateway
+
+This supersedes the offline-only boundary of ADR-029. Reuse the Gateway's
+provider adapters, Chat store and streaming transport. The desktop starts
+its own Python child with a private ephemeral loopback endpoint. Keep device
+services and tool dispatch disabled until they have independent acceptance
+checks. The optional MLX demo uses a separate local profile.
