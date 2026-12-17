@@ -1,7 +1,8 @@
 // Run with Electron after the desktop build. Each run gets a fresh profile.
+const { execFileSync } = require('node:child_process')
 const { app, BrowserWindow } = require('electron')
 const assert = require('node:assert/strict')
-const { existsSync, mkdtempSync, rmSync } = require('node:fs')
+const { existsSync, mkdtempSync, readFileSync, rmSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
@@ -11,6 +12,22 @@ const home = mkdtempSync(join(tmpdir(), 'marvi-smoke-'))
 process.env.MARVI_HOME = home
 process.env.MARVI_LOG_DIR = join(home, 'logs')
 delete process.env.ELECTRON_RENDERER_URL
+const voice = process.env.MARVI_TEST_VOICE === '1'
+if (voice) {
+  const fixture = join(home, 'question.wav')
+  execFileSync('/usr/bin/say', [
+    '-v',
+    'Samantha',
+    '-r',
+    '155',
+    '-o',
+    fixture,
+    '--data-format=LEI16@16000',
+    'What is the capital of France?'
+  ])
+  app.commandLine.appendSwitch('use-fake-device-for-media-stream')
+  app.commandLine.appendSwitch('use-fake-ui-for-media-stream')
+}
 app.setPath('userData', home)
 app.on('quit', () => rmSync(home, { recursive: true, force: true }))
 setTimeout(() => app.exit(1), 90000)
@@ -36,6 +53,7 @@ async function check() {
     const runtime = await win.webContents.executeJavaScript('window.marvi.getRuntime()')
     assert.equal(runtime.components.gateway.state, 'ready')
     assert.equal(runtime.components.voice.state, 'offline')
+    assert.equal(runtime.components.mac_voice.state, 'ready')
     if (surface === 'main') {
       const pet = await win.webContents.executeJavaScript('window.marvi.getPetPreferences()')
       assert.equal(pet.enabled, false)
@@ -45,7 +63,63 @@ async function check() {
         "window.marvi.createChatThread('Mac test')"
       )
       assert.ok(thread?.id)
-      if (process.env.MARVI_TEST_LOCAL_CHAT === '1') {
+      if (voice) {
+        const result = await win.webContents.executeJavaScript(`(async () => {
+          const wait = ms => new Promise(r => setTimeout(r,ms))
+          const until = async fn => {
+            for (let i = 0; i < 400; i++) {
+              if (fn()) return
+              const error = document.querySelector('.mac-voice [role=alert]')
+              if (error) throw new Error(error.innerText)
+              await wait(100)
+            }
+            throw new Error('Timeout: ' + document.body.innerText.slice(-500))
+          }
+          const button = text => Array.from(document.querySelectorAll('.mac-actions button')).find(el => el.textContent.trim() === text)
+          const nav = () => Array.from(document.querySelectorAll('.nav-item')).find(el => el.querySelector('.nav-label')?.textContent === 'Voice')
+          await until(nav)
+          nav().click()
+          await until(() => button('Start speaking'))
+          const media = navigator.mediaDevices
+          const get = media.getUserMedia.bind(media)
+          const context = new AudioContext()
+          const wav = Uint8Array.from(atob('${readFileSync(join(home, 'question.wav')).toString('base64')}'), c => c.charCodeAt(0))
+          const question = await context.decodeAudioData(wav.buffer)
+          let tracks = []
+          media.getUserMedia = async options => {
+            const stream = await get(options)
+            stream.getTracks().forEach(t => t.stop())
+            // The macOS Chromium audio sandbox cannot open arbitrary fixture files.
+            // Feed the decoded question into a live MediaStream without loudspeaker output.
+            await context.resume()
+            const audio = context.createBufferSource()
+            audio.buffer = question
+            const sink = context.createMediaStreamDestination()
+            audio.connect(sink)
+            audio.start(context.currentTime + 0.25)
+            tracks = sink.stream.getAudioTracks()
+            return sink.stream
+          }
+          button('Start speaking').click()
+          await until(() => button('Finish and send'))
+          await wait(3000)
+          button('Finish and send').click()
+          await until(() => button('Stop speaking'))
+          const released = tracks.length === 1 && tracks[0].readyState === 'ended'
+          await until(() => button('Start speaking'))
+          const transcript = document.querySelector('.mac-transcript').innerText
+          button('Start speaking').click()
+          await until(() => button('Discard'))
+          button('Discard').click()
+          await until(() => button('Start speaking'))
+          await context.close()
+          return {released, discarded:tracks[0].readyState === 'ended', transcript}
+        })()`)
+        console.log(result)
+        assert.ok(result.released && result.discarded)
+        assert.match(result.transcript, /capital of france/i)
+        assert.match(result.transcript, /paris/i)
+      } else if (process.env.MARVI_TEST_LOCAL_CHAT === '1') {
         const connection = await win.webContents.executeJavaScript(
           "window.marvi.connectLocal('llamacpp')"
         )

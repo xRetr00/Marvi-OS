@@ -1,5 +1,7 @@
 # Native Windows Voice Runtime
 
+For Apple Silicon, see [macOS Voice and Chat](phases/macos.md).
+
 ## Shipping stack and selectable TTS engines
 
 Marvi OS uses the official LiveKit Agents session pipeline with local model

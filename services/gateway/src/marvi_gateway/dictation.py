@@ -19,6 +19,7 @@ import contextlib
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 from collections import deque
@@ -82,6 +83,8 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 
 
 def worker_command() -> list[str]:
+    if os.environ.get("MARVI_DESKTOP_CHAT") == "1":
+        return [sys.executable, "-I", "-B", str(Path(__file__).with_name("mac_voice.py"))]
     uv = find_uv()
     if not uv:
         return []
@@ -110,6 +113,10 @@ def _installed(engine: str) -> bool:
 def engine() -> str:
     """The recogniser to dictate with: the selected one when it can, else
     whichever dictation-capable one is installed, else ""."""
+    if os.environ.get("MARVI_DESKTOP_CHAT") == "1":
+        from .mac_voice import available
+
+        return "whisper-metal" if available() else ""
     selected = os.environ.get("MARVI_STT_ENGINE", "").strip().lower() or "parakeet-tdt"
     for candidate in (selected, "nemotron-3.5", "parakeet-tdt"):
         if candidate in ("nemotron-3.5", "parakeet-tdt") and _installed(candidate):

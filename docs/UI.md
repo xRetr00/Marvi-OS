@@ -6,6 +6,9 @@ The control center uses standard macOS window controls above the renderer.
 Closing hides the window. Dock activation and Open Marvi OS in the menu bar
 restore it. The menu omits the Windows pet command. The Island uses the display
 work area below the menu bar. Chat uses the existing composer and thread list.
+Voice shows microphone level, remaining recording time, transcript and reply.
+Start speaking requests microphone permission. Finish and send or Discard
+releases capture. Generation and playback have separate stop controls.
 The Gateway reports ready while unsupported components remain offline.
 Overall status is degraded until the other components are available.
 

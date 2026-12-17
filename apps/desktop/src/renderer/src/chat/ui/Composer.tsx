@@ -68,6 +68,7 @@ export function Composer({
     [composer]
   )
   const dictation = useDictation(appendDictation, !lowResource)
+  const dictationStatus = dictation.transcribing ? 'Transcribing…' : 'Starting dictation'
   const active = focused || busy || Boolean(composer.value.trim())
   const [said, setSaid] = useState('')
 
@@ -224,31 +225,31 @@ export function Composer({
                   label={
                     lowResource
                       ? 'Voice not working in low-resource mode'
-                      : dictation.starting
-                      ? 'Starting dictation'
-                      : dictation.active
-                        ? 'Stop dictation'
-                        : 'Dictate message'
+                      : dictation.starting || dictation.transcribing
+                        ? dictationStatus
+                        : dictation.active
+                          ? 'Stop dictation'
+                          : 'Dictate message'
                   }
                 >
                   <button
                     aria-label={
                       lowResource
                         ? 'Voice not working in low-resource mode'
-                        : dictation.starting
-                        ? 'Starting dictation'
-                        : dictation.active
-                          ? 'Stop dictation'
-                          : 'Dictate message'
+                        : dictation.starting || dictation.transcribing
+                          ? dictationStatus
+                          : dictation.active
+                            ? 'Stop dictation'
+                            : 'Dictate message'
                     }
                     aria-pressed={dictation.active}
                     className={dictation.active ? 'chat-compose-tool active' : 'chat-compose-tool'}
-                    disabled={busy || dictation.starting || lowResource}
+                    disabled={busy || dictation.starting || dictation.transcribing || lowResource}
                     onClick={() => void (dictation.active ? dictation.stop() : dictation.start())}
                     type="button"
                   >
-                    {dictation.starting ? (
-                      <GlyphSpinner ariaLabel="Starting dictation" />
+                    {dictation.starting || dictation.transcribing ? (
+                      <GlyphSpinner ariaLabel={dictationStatus} />
                     ) : (
                       <AbstractIcon name={dictation.active ? 'stop' : 'microphone'} size={15} />
                     )}

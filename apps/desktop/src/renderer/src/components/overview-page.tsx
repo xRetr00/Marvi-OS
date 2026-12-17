@@ -119,7 +119,11 @@ export function OverviewPage({
     }
   }, [])
 
-  const services = [
+  const macVoice = runtime.components.mac_voice
+  const services = macVoice ? [
+    { label: 'Gateway', service: runtime.components.gateway },
+    { label: 'Voice', service: macVoice }
+  ] : [
     { label: 'Gateway', service: runtime.components.gateway },
     { label: 'LiveKit', service: runtime.components.livekit },
     { label: 'Voice', service: runtime.components.voice },
@@ -169,12 +173,12 @@ export function OverviewPage({
           </h3>
           <div className="ovp-flow">
             <Hop
-              label={t('Microphone')}
-              tone={device('microphone') === 'on' ? 'ready' : 'danger'}
+              label={macVoice ? 'Tap to talk' : t('Microphone')}
+              tone={macVoice ? 'neutral' : device('microphone') === 'on' ? 'ready' : 'danger'}
             />
-            <Hop label={t('LiveKit')} tone={toneOf(runtime.components.livekit?.state)} />
+            {!macVoice && <Hop label={t('LiveKit')} tone={toneOf(runtime.components.livekit?.state)} />}
             <Hop label={t('Gateway')} tone={toneOf(runtime.components.gateway?.state)} />
-            <Hop label={t('Voice')} tone={toneOf(runtime.components.voice?.state)} />
+            <Hop label={t('Voice')} tone={toneOf((macVoice ?? runtime.components.voice)?.state)} />
           </div>
           <p className="ovp-path-note">
             <bdi dir="ltr">{runtime.model.llm || t('Automatic model')}</bdi> ·{' '}
@@ -249,7 +253,7 @@ export function OverviewPage({
             },
             {
               label: 'Microphone',
-              value: DEVICE_WORDS[device('microphone')],
+              value: macVoice ? 'On request' : DEVICE_WORDS[device('microphone')],
               raw: undefined,
               tone: device('microphone') === 'on' ? ('ready' as Tone) : ('neutral' as Tone)
             },

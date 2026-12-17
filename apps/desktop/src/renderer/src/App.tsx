@@ -99,6 +99,7 @@ import {
 import { Chat } from './chat'
 import { AbstractIcon, type AbstractIconName } from './components/abstract-icon'
 import { CalendarCard, VoiceActivityCard } from './components/voice-cards'
+import { MacVoice } from './components/mac-voice'
 import { VoiceStatus } from './components/voice-status'
 import { MessageTiming } from './components/message-timing'
 import { GraphNodePanel } from './components/graph-node-panel'
@@ -543,6 +544,12 @@ function MainSurface(): React.JSX.Element {
           }
         ]
       case 'Voice':
+        if (runtime.components.mac_voice) {
+          return [
+            { icon: House, label: 'Return to Overview', onSelect: () => navigate('Overview') },
+            { icon: Settings, label: 'Providers', onSelect: () => setSettings('Providers') }
+          ]
+        }
         if (runtime.resources.low_resource) {
           return [
             {
@@ -681,6 +688,7 @@ function MainSurface(): React.JSX.Element {
     return pageContextActions()
   }
 
+  const macVoice = runtime.components.mac_voice
   const statusbar = (
     <footer className="statusbar" data-shell-context="statusbar">
       <div className="statusbar-side">
@@ -690,23 +698,25 @@ function MainSurface(): React.JSX.Element {
             icon={Server}
             label={t('Gateway')}
             onOpen={() => navigate('Overview')}
-            state={runtime.state}
+            state={macVoice ? runtime.components.gateway?.state : runtime.state}
           />
+          {!macVoice && (
+            <StatusHealthItem
+              detail={gatewayCopy(runtime.components.livekit?.detail)}
+              icon={Radio}
+              label={t('RTC')}
+              onOpen={() => navigate('Voice')}
+              state={runtime.components.livekit?.state}
+            />
+          )}
           <StatusHealthItem
-            detail={gatewayCopy(runtime.components.livekit?.detail)}
-            icon={Radio}
-            label={t('RTC')}
-            onOpen={() => navigate('Voice')}
-            state={runtime.components.livekit?.state}
-          />
-          <StatusHealthItem
-            detail={gatewayCopy(runtime.components.voice?.detail)}
+            detail={macVoice?.detail ?? gatewayCopy(runtime.components.voice?.detail)}
             icon={Waves}
             label={t('Voice')}
             onOpen={() => navigate('Voice')}
-            state={runtime.components.voice?.state}
+            state={macVoice?.state ?? runtime.components.voice?.state}
           />
-          <WakeStatusItem onOpen={() => navigate('Voice')} />
+          {!macVoice && <WakeStatusItem onOpen={() => navigate('Voice')} />}
         </div>
         <VoiceLevelMeter level={voice.level} />
       </div>
@@ -909,23 +919,27 @@ function MainSurface(): React.JSX.Element {
                         itself, while the real status panel floated over the
                         field competing with the orb for the same glance. The
                         header already had the slot. */}
-                    <VoiceStatus
-                      disabled={runtime.resources.low_resource}
-                      blocker={
-                        runtime.resources.low_resource
-                          ? 'Turn off low-resource mode to use voice'
-                          : runtime.components.gateway?.state !== 'ready'
-                          ? gatewayCopy(runtime.components.gateway?.detail)
-                          : runtime.components.voice?.state !== 'ready'
-                            ? gatewayCopy(runtime.components.voice?.detail)
-                            : runtime.components.livekit?.state !== 'ready'
-                              ? gatewayCopy(runtime.components.livekit?.detail)
-                              : ''
-                      }
-                      link={voiceLink}
-                      voice={voice}
-                      warming={runtime.components.voice?.state === 'starting'}
-                    />
+                    {macVoice ? (
+                      <span className="voice-hud-phase">{macVoice.detail}</span>
+                    ) : (
+                      <VoiceStatus
+                        disabled={runtime.resources.low_resource}
+                        blocker={
+                          runtime.resources.low_resource
+                            ? 'Turn off low-resource mode to use voice'
+                            : runtime.components.gateway?.state !== 'ready'
+                            ? gatewayCopy(runtime.components.gateway?.detail)
+                            : runtime.components.voice?.state !== 'ready'
+                              ? gatewayCopy(runtime.components.voice?.detail)
+                              : runtime.components.livekit?.state !== 'ready'
+                                ? gatewayCopy(runtime.components.livekit?.detail)
+                                : ''
+                        }
+                        link={voiceLink}
+                        voice={voice}
+                        warming={runtime.components.voice?.state === 'starting'}
+                      />
+                    )}
                   </header>
                 ) : null}
 
@@ -3643,6 +3657,8 @@ function VoicePanel({ runtime }: { runtime: RuntimeStatus }): React.JSX.Element 
       </section>
     )
   }
+  const mac = runtime.components.mac_voice
+  if (mac) return <MacVoice unavailable={mac.state === 'ready' ? '' : mac.detail} />
   return <ActiveVoicePanel runtime={runtime} />
 }
 

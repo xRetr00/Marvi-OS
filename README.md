@@ -17,8 +17,9 @@
   <a href="#start-with-marvi">Get started</a>
 </p>
 
-**macOS Chat preview** — Apple Silicon now supports streaming text Chat,
-saved threads and the Python Gateway. With Node 24, npm 11 and uv, run
+**macOS Voice and Chat preview** — Apple Silicon supports tap-to-talk,
+Metal-accelerated Whisper, spoken replies and persistent Chat through the
+Python Gateway. With Xcode Command Line Tools, Node 24, npm 11 and uv, run
 `npm ci`, `npm run setup:mac`, `npm run build:mac`, then `npm run chat:mac`
 for the optional local MLX model. The app bundle can also use a provider
 you configure. [Mac setup, tests and limits](docs/phases/macos.md)

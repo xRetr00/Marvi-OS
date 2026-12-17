@@ -4,7 +4,11 @@ On macOS, Electron supervises a [Chat Gateway](phases/macos.md) as a direct
 Python child. The child binds an OS-assigned loopback port and reports it on
 stdout. Main attaches its per-launch token only to that origin, refusing
 redirects. The private listener guards Chat, runtime, model and provider routes.
-It skips Windows service discovery, voice inference, agent tools, background
+The same listener authenticates dictation and speech. The Mac worker buffers
+16 kHz mono PCM in memory and passes WAV to whisper-cli on finish. The renderer
+streams a normal Chat turn, then requests interruptible speech via /usr/bin/say.
+The mac_voice component reports readiness independently of the room worker.
+The Mac profile skips Windows service discovery, agent tools, background
 plugins and browser automation. The optional MLX launcher owns the model server.
 
 Multi-step work runs in Gateway-owned sub-agents (ADR-028,

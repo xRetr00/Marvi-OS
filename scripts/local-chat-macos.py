@@ -92,7 +92,7 @@ def main():
         }
         if smoke:
             env["MARVI_TEST_LOCAL_CHAT"] = "1"
-        print("Open Chat in Marvi. Quit Marvi to stop the model.", flush=True)
+        print("Open Voice or Chat in Marvi. Quit Marvi to stop the model.", flush=True)
         app = subprocess.Popen([*command, f"--user-data-dir={home / 'profile'}"], env=env)
         try:
             while app.poll() is None:

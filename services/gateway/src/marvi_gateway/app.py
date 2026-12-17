@@ -1163,6 +1163,11 @@ def create_app(
     seed_identity(identity, REPO_ROOT)
     curiosity = Curiosity(identity=identity)
     dictation = DictationManager()
+    mac_speech = None
+    if desktop_chat:
+        from .mac_voice import MacSpeech
+
+        mac_speech = MacSpeech()
     chat: Chat | None = None
     runtime_store = runtime or RuntimeStore()
     # Explicit Read Aloud is available even when unprompted announcements are
@@ -1670,7 +1675,12 @@ def create_app(
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         if desktop_chat:
             parent.watch()
-            yield
+            try:
+                yield
+            finally:
+                dictation.close()
+                if mac_speech:
+                    mac_speech.stop()
             return
         # The background mind starts with the Gateway and stops with it, so a
         # restart never leaves an orphaned scheduler ticking.
@@ -2099,12 +2109,20 @@ def create_app(
                 state="degraded",
                 components={
                     "gateway": ComponentStatus(state="ready", detail="Chat Gateway online"),
+                    "mac_voice": (
+                        ComponentStatus(state="ready", detail="Whisper Base · Metal · macOS speech")
+                        if dictation.available()
+                        else ComponentStatus(state="offline", detail="Run npm run voice:mac to install speech recognition.")
+                    ),
                     **{
                         name: ComponentStatus(state="offline", detail="Unavailable on macOS")
                         for name in ("livekit", "voice", "vision", "accounts", "room")
                     },
                 },
-                assistant=runtime_store.assistant.model_copy(update={"caption": "Chat"}),
+                assistant=runtime_store.assistant.model_copy(update={
+                    "caption": "Chat and Voice",
+                    "detail": "Open Voice to speak or Chat to type. The microphone starts on request.",
+                }),
             )
         resources = sync_resource_mode()
         livekit_ready = False if resources["low_resource"] else livekit_is_ready()
@@ -2188,6 +2206,8 @@ def create_app(
     @app.post("/speech/read-aloud", response_model=SpeechResult)
     async def read_aloud(request: ReadAloudRequest) -> SpeechResult:
         require_voice_available()
+        if mac_speech:
+            return SpeechResult(**await anyio.to_thread.run_sync(mac_speech.speak, request.text))
         outcome = await anyio.to_thread.run_sync(
             lambda: one_shot.speak(request.text, purpose="read_aloud")
         )
@@ -2337,7 +2357,7 @@ def create_app(
 
     @app.post("/speech/stop")
     async def stop_speech() -> dict[str, bool]:
-        return {"stopped": one_shot.stop()}
+        return {"stopped": mac_speech.stop() if mac_speech else one_shot.stop()}
 
     @app.get("/speech/status")
     async def speech_status() -> dict[str, Any]:

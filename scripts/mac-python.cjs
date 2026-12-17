@@ -38,6 +38,7 @@ function install(bundle) {
       uv(...args, '--python', 'services/gateway/.venv/bin/python', 'pytest', 'pytest-asyncio')
       return
     }
+    uv('run', '--no-project', '--script', 'scripts/mac-voice.py')
     const root = join(bundle, 'Contents', 'Resources', 'chat')
     const copy = (src, dst) =>
       cpSync(src, dst, {
@@ -45,7 +46,13 @@ function install(bundle) {
         verbatimSymlinks: true,
         filter: (path) => !path.endsWith('/__pycache__') && !path.endsWith('/site-packages')
       })
-    for (const path of ['VERSION', 'config', 'prompts', 'services/gateway/src']) {
+    for (const path of [
+      'VERSION',
+      'config',
+      'prompts',
+      'services/gateway/src',
+      'services/gateway/dist/mac-voice'
+    ]) {
       copy(join(repo, path), join(root, path))
     }
     const runtime = join(root, 'python')

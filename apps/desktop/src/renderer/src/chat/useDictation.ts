@@ -1,3 +1,5 @@
+import { useStore } from '@nanostores/react'
+import { $runtimeState } from '../store/voice-state'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 interface Capture {
@@ -8,7 +10,13 @@ interface Capture {
   processor: ScriptProcessorNode
 }
 
-export function useDictation(onText: (text: string) => void, enabled = true): {
+export function useDictation(
+  onText: (text: string) => void,
+  enabled = true
+): {
+  level: number
+  cancel: () => void
+  transcribing: boolean
   active: boolean
   starting: boolean
   partial: string
@@ -16,49 +24,55 @@ export function useDictation(onText: (text: string) => void, enabled = true): {
   start: () => Promise<void>
   stop: () => Promise<void>
 } {
+  const bounded = Boolean(useStore($runtimeState).components.mac_voice)
   const [active, setActive] = useState(false)
   const [starting, setStarting] = useState(false)
+  const [transcribing, setTranscribing] = useState(false)
+  const [level, setLevel] = useState(0)
   const [partial, setPartial] = useState('')
   const [error, setError] = useState('')
   const capture = useRef<Capture | null>(null)
+  const generation = useRef(0)
   const queue = useRef<Promise<void>>(Promise.resolve())
 
-  const release = useCallback(async (): Promise<Capture | null> => {
+  const release = useCallback(() => {
     const current = capture.current
     capture.current = null
     if (!current) return null
+    current.processor.onaudioprocess = null
     current.processor.disconnect()
     current.source.disconnect()
     current.stream.getTracks().forEach((track) => track.stop())
-    await current.context.close()
+    void current.context.close()
     setActive(false)
+    setLevel(0)
     return current
   }, [])
 
+  const cancel = useCallback(() => {
+    generation.current++
+    const current = release()
+    if (current) void window.marvi.cancelChatDictation(current.id)
+    setStarting(false)
+    setTranscribing(false)
+    setPartial('')
+  }, [release])
+
   const start = useCallback(async () => {
-    if (!enabled) {
-      setError('Voice not working in low-resource mode')
-      return
-    }
-    if (active || starting) return
+    if (!enabled || active || starting || transcribing) return
+    const turn = ++generation.current
     setStarting(true)
     setPartial('')
     setError('')
-    let session
+    let id = ''
+    let stream: MediaStream | undefined
+    let context: AudioContext | undefined
     try {
-      session = await window.marvi?.startChatDictation(navigator.language || 'en-US')
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Dictation could not start.')
-      setStarting(false)
-      return
-    }
-    if (!session) {
-      setError('Speech recognition is unavailable. Check Voice settings and try again.')
-      setStarting(false)
-      return
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      const session = await window.marvi.startChatDictation(navigator.language || 'en-US')
+      if (!session) throw new Error('Speech recognition is unavailable.')
+      id = session.id
+      if (turn !== generation.current) return
+      stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           channelCount: 1,
           echoCancellation: true,
@@ -67,64 +81,113 @@ export function useDictation(onText: (text: string) => void, enabled = true): {
         },
         video: false
       })
-      const context = new AudioContext()
+      if (turn !== generation.current) return
+      context = new AudioContext()
       await context.resume()
+      if (turn !== generation.current) return
       const source = context.createMediaStreamSource(stream)
       const processor = context.createScriptProcessor(4096, 1, 1)
       source.connect(processor)
       processor.connect(context.destination)
-      capture.current = { id: session.id, context, stream, source, processor }
+      capture.current = { id, context, stream, source, processor }
+      queue.current = Promise.resolve()
+      stream.getAudioTracks()[0]?.addEventListener(
+        'ended',
+        () => {
+          if (turn !== generation.current || !capture.current) return
+          cancel()
+          setError('Microphone disconnected.')
+        },
+        { once: true }
+      )
       processor.onaudioprocess = (event) => {
-        const pcm = pcm16Base64(event.inputBuffer.getChannelData(0), context.sampleRate)
+        if (turn !== generation.current || !capture.current) return
+        const samples = event.inputBuffer.getChannelData(0)
+        const pcm = pcm16Base64(samples, event.inputBuffer.sampleRate)
+        const rms = Math.sqrt(samples.reduce((total, x) => total + x * x, 0) / samples.length)
+        setLevel(Math.min(1, rms * 10))
         queue.current = queue.current
           .then(async () => {
-            const response = await window.marvi?.pushChatDictationAudio(session.id, pcm)
-            if (response?.text) setPartial(response.text)
+            if (turn !== generation.current) return
+            const response = await window.marvi.pushChatDictationAudio(id, pcm)
+            if (turn !== generation.current) return
+            if (!response) throw new Error('Audio could not reach the speech recognizer.')
+            if (response.text) setPartial(response.text)
           })
-          .catch((reason) =>
-            setError(reason instanceof Error ? reason.message : 'Dictation stopped.')
-          )
+          .catch(() => {
+            if (turn !== generation.current) return
+            cancel()
+            setError('Dictation stopped. Check the microphone and try again.')
+          })
       }
       setActive(true)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Microphone access failed.')
-      await window.marvi?.cancelChatDictation(session.id)
+      if (turn === generation.current)
+        setError(reason instanceof Error ? reason.message : 'Microphone access failed.')
     } finally {
-      setStarting(false)
+      if (capture.current?.id !== id) {
+        stream?.getTracks().forEach((track) => track.stop())
+        if (context) void context.close()
+        if (id) void window.marvi.cancelChatDictation(id)
+      }
+      if (turn === generation.current) setStarting(false)
     }
-  }, [active, enabled, starting])
+  }, [active, cancel, enabled, starting, transcribing])
 
   const stop = useCallback(async () => {
-    const current = await release()
+    const turn = generation.current
+    const current = release()
     if (!current) return
-    await queue.current
-    const result = await window.marvi?.stopChatDictation(current.id)
-    const text = (result?.text || partial).trim()
-    if (text) onText(text)
-    setPartial('')
+    setTranscribing(true)
+    try {
+      await queue.current
+      if (turn !== generation.current) {
+        void window.marvi.cancelChatDictation(current.id)
+        return
+      }
+      const result = await window.marvi.stopChatDictation(current.id)
+      if (turn !== generation.current) return
+      const text = (result?.text || partial).trim()
+      if (text) onText(text)
+      else
+        setError(
+          result ? 'No speech detected. Try again.' : 'Speech recognition failed. Try again.'
+        )
+    } catch {
+      if (turn === generation.current) setError('Speech recognition failed. Try again.')
+    } finally {
+      if (turn === generation.current) {
+        setTranscribing(false)
+        setPartial('')
+      }
+    }
   }, [onText, partial, release])
 
-  useEffect(
-    () => () => {
-      const current = capture.current
-      if (current) {
-        current.stream.getTracks().forEach((track) => track.stop())
-        void window.marvi?.cancelChatDictation(current.id)
-      }
-    },
-    []
-  )
+  useEffect(() => {
+    const hide = (): void => {
+      if (document.hidden) cancel()
+    }
+    document.addEventListener('visibilitychange', hide)
+    return () => {
+      document.removeEventListener('visibilitychange', hide)
+      cancel()
+    }
+  }, [cancel])
 
   useEffect(() => {
-    if (enabled) return
-    const current = capture.current
-    if (!current) return
-    void release().then((ended) => {
-      if (ended) void window.marvi?.cancelChatDictation(ended.id)
-    })
-  }, [enabled, release])
+    if (!enabled) cancel()
+  }, [enabled, cancel])
 
-  return { active, starting, partial, error, start, stop }
+  useEffect(() => {
+    if (!active || !bounded) return
+    const timer = setTimeout(() => {
+      cancel()
+      setError('Recording stopped at 30 seconds. Try a shorter message.')
+    }, 30000)
+    return () => clearTimeout(timer)
+  }, [active, bounded, cancel])
+
+  return { active, starting, transcribing, partial, error, start, stop, cancel, level }
 }
 
 function pcm16Base64(samples: Float32Array, sourceRate: number): string {

@@ -16,6 +16,7 @@ import {
   screen,
   session,
   shell,
+  systemPreferences,
   Tray
 } from 'electron'
 import { is } from '@electron-toolkit/utils'
@@ -3454,7 +3455,18 @@ function startApp(): void {
         return false
       }
     })
-    ipcMain.handle('marvi:start-chat-dictation', async (_event, language) => {
+    ipcMain.handle('marvi:start-chat-dictation', async (event, language) => {
+      if (macPreview) {
+        if (event.sender !== mainWindow?.webContents || !isMarviPage(event.sender.getURL())) {
+          throw new Error('Microphone access requires the Marvi window.')
+        }
+        if (app.isPackaged || !app.commandLine.hasSwitch('use-fake-device-for-media-stream')) {
+          const granted = await systemPreferences.askForMediaAccess('microphone')
+          if (!granted) {
+            throw new Error('Allow microphone access in System Settings → Privacy & Security → Microphone.')
+          }
+        }
+      }
       try {
         const response = await gatewayFetch(`${gateway()}/chat/dictation`, {
           method: 'POST',

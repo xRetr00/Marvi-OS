@@ -12,6 +12,18 @@
   revision 8b403126fc14f14cfc99bb4cfa72ecbc129ea677, Apache-2.0. Update the
   launcher pins and repeat the real composer test. Neither ships in the ZIP.
 
+## macOS voice — 2026-12-17
+
+- [whisper.cpp](https://github.com/ggml-org/whisper.cpp) v1.8.3 (MIT),
+  statically built with Metal via [CMake](https://github.com/Kitware/CMake)
+  4.5.1 (BSD-3-Clause, build only).
+- [Whisper](https://github.com/openai/whisper) multilingual base (MIT),
+  [GGML conversion](https://huggingface.co/ggerganov/whisper.cpp/tree/5359861c739e955e79d9a303bcbc70fb988958b1).
+  Update pins and verified SHA-256 values in `scripts/mac-voice.py`, rebuild
+  with `npm run voice:mac`, check both bundled licenses and rerun the voice smoke.
+- Apple /usr/bin/say ships with macOS (tested on 27.2.1), updated by the OS
+  under Apple's software license. Marvi redistributes no Apple voices.
+
 ## macOS desktop build
 
 The lockfile includes the unmodified Darwin binaries of [esbuild](https://github.com/evanw/esbuild)

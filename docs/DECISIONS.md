@@ -559,3 +559,11 @@ provider adapters, Chat store and streaming transport. The desktop starts
 its own Python child with a private ephemeral loopback endpoint. Keep device
 services and tool dispatch disabled until they have independent acceptance
 checks. The optional MLX demo uses a separate local profile.
+
+## ADR-031 — Share Chat and dictation for Mac voice turns
+
+Use explicit recording with a 30-second limit. This keeps the microphone off
+during playback and lets the user discard audio before sending text. Reuse
+the private Gateway and Chat provider selection. Bundle multilingual Whisper
+with Metal support for local recognition and use interruptible system speech.
+Keep the Windows room worker independent.

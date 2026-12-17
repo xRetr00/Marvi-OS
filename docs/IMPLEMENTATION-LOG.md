@@ -1,5 +1,17 @@
 # Implementation Log
 
+## 2026-12-17 — Apple Silicon Voice
+
+- Added microphone input, Metal-accelerated local Whisper, Chat dictation
+  and interruptible macOS speech. The voice screen shares Chat history.
+- [Mac verification](phases/macos.md) passed with 627 desktop and 255 focused
+  Gateway tests. The synthesized question reached MLX and the system voice.
+  Send and discard released capture. Physical microphone validation is open.
+- Verified the ZIP signature in a clean temporary directory, transcribed with
+  its bundled Python and Whisper and launched the packaged Gateway. Synced
+  folders can add Finder metadata that interferes with strict verification.
+  Lint reported 110 formatting warnings and no errors.
+
 ## 2026-12-17 — Apple Silicon Gateway and Chat
 
 - Added a private, supervised Python Gateway and a text-only profile for the

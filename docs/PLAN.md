@@ -1,9 +1,9 @@
 # Delivery Plan
 
 The [macOS preview](phases/macos.md) supports local streaming Chat and
-persistent threads through the Python Gateway. Next, qualify provider setup
-and startup recovery on additional Macs, then test voice and native integrations
-independently.
+persistent threads through the Python Gateway, microphone dictation, local
+Whisper recognition and spoken replies. Next, verify microphone permissions,
+device switching, provider setup and startup recovery on additional Macs.
 
 2026-09-09: The user reports browser acceptance and authorizes computer use.
 Continuation validates native app control, password-field redaction and worker
