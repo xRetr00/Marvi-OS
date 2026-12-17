@@ -1,8 +1,9 @@
 # Delivery Plan
 
-The [macOS preview](phases/macos.md) covers desktop startup. Next, validate
-the Gateway independently on macOS, then test process ownership and authenticated
-IPC before enabling services. Voice and native integrations need separate checks.
+The [macOS preview](phases/macos.md) supports local streaming Chat and
+persistent threads through the Python Gateway. Next, qualify provider setup
+and startup recovery on additional Macs, then test voice and native integrations
+independently.
 
 2026-09-09: The user reports browser acceptance and authorizes computer use.
 Continuation validates native app control, password-field redaction and worker

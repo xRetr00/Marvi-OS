@@ -36,7 +36,7 @@ nsis:
   createDesktopShortcut: always
 mac:
   icon: icon.png
-  identity: '-'
+  identity: null
   hardenedRuntime: false
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:

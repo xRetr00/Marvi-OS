@@ -5,7 +5,9 @@
 The control center uses standard macOS window controls above the renderer.
 Closing hides the window. Dock activation and Open Marvi OS in the menu bar
 restore it. The menu omits the Windows pet command. The Island uses the display
-work area below the menu bar. Service-backed screens remain offline.
+work area below the menu bar. Chat uses the existing composer and thread list.
+The Gateway reports ready while unsupported components remain offline.
+Overall status is degraded until the other components are available.
 
 The control center offers independent language and layout-direction settings in
 Preferences. Arabic is the first completed non-English catalogue; the supported

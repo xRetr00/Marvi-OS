@@ -1,0 +1,11 @@
+# Desktop Chat subset. Resolve against the existing workspace uv.lock.
+apscheduler
+fastapi
+httpx
+livekit-api
+mcp
+pillow
+psutil
+python-multipart
+rich
+uvicorn

@@ -1075,7 +1075,9 @@ class Chat:
         plugins: list[Any] | None = None,
         workspace: Any = None,
         web: Any = None,
+        text_only: bool = False,
     ) -> None:
+        self.text_only = text_only
         self.store = store or ChatStore()
         self.client = client or ProviderClient()
         self.identity = identity or IdentityFiles()
@@ -1179,6 +1181,8 @@ class Chat:
         """Return only stable identity and instructions for prefix reuse."""
         # SOUL.md contains spoken-room rules. Keep those on Voice; typed Chat
         # retains USER.md standing context but owns its own written style.
+        if self.text_only:
+            return self.identity.compose(system_prompt("chat-text"), in_character=False)
         return self.identity.compose(system_prompt(surface), in_character=surface != "chat")
 
     def _volatile_context(
@@ -1188,16 +1192,16 @@ class Chat:
         summary: str = "",
     ) -> str:
         """Build bounded per-turn context after history, before the user."""
-        blocks = [situation()]
+        blocks = [] if self.text_only else [situation()]
         if summary and context_policy.allows("continuity"):
             blocks.append(f"Earlier conversation summary:\n{summary}")
         if (context_policy.mind_enabled() and context_policy.allows("mind")
                 and self.curiosity is not None and (guidance := self.curiosity.guidance(gap))):
             blocks.append(guidance)
         blocks.extend(self._plugin_context())
-        if context_policy.allows("system"):
+        if not self.text_only and context_policy.allows("system"):
             blocks.append(selfaware.situation())
-        if context_policy.allows("skills"):
+        if not self.text_only and context_policy.allows("skills"):
             blocks.extend(self._skill_catalogue())
         if recalled and context_policy.allows("memory"):
             blocks.append(recalled)
@@ -1917,7 +1921,7 @@ class Chat:
             )
         schemas = list(self.tool_schemas() if self.tool_schemas else [])
         # Widgets are React components; a phone has nowhere to draw one.
-        if surface == "chat":
+        if surface == "chat" and not self.text_only:
             schemas.append(present_tool_schema())
         if self.curiosity is not None:
             schemas += curiosity_tools()
@@ -2296,7 +2300,8 @@ class Chat:
         recalled = self._recall(text)
 
         schemas = list(self.tool_schemas() if self.tool_schemas else [])
-        schemas.append(present_tool_schema())
+        if not self.text_only:
+            schemas.append(present_tool_schema())
         if self.curiosity is not None:
             schemas += curiosity_tools()
         used: list[str] = []

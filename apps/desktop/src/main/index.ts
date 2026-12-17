@@ -116,7 +116,8 @@ import type {
   WorkspacePolicy
 } from '../shared/runtime'
 
-// The Mac preview runs the two desktop surfaces without a local service stack.
+// macOS runs Chat without the Windows voice, browser or hardware hosts.
+let macEndpoint: string | null = null
 const macPreview = process.platform === 'darwin'
 const updateDirectory = (): string =>
   macPreview ? stateDir() : updateStateDir(process.env['LOCALAPPDATA'])
@@ -458,7 +459,10 @@ function normaliseUsagePage(body: unknown): UsagePage | null {
 }
 
 function gateway(): string {
-  if (macPreview) throw new Error('Gateway unavailable in the macOS desktop preview')
+  if (macPreview) {
+    if (!macEndpoint) throw new Error('The macOS Chat Gateway is starting')
+    return macEndpoint
+  }
   return gatewayUrl(repoRoot)
 }
 
@@ -497,6 +501,16 @@ function rememberChild(name: string, pid: number): void {
   ownership.remember(stateDir(), runtimeRecord, name, pid)
 }
 
+function gatewayFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  if (!macPreview) return fetch(url, init)
+  if (!macEndpoint || new URL(url).origin !== macEndpoint) {
+    throw new Error('Unexpected desktop Gateway address')
+  }
+  const headers = new Headers(init.headers)
+  headers.set('x-marvi-local', localToken)
+  return fetch(url, { ...init, headers, redirect: 'error' })
+}
+
 function localHeaders(): Record<string, string> {
   return { 'x-marvi-local': localToken }
 }
@@ -531,7 +545,7 @@ const locationHost = new LocationHost(app, gatewayJson)
 
 async function gatewayJson(path: string, init?: RequestInit, timeoutMs = 10_000): Promise<unknown> {
   try {
-    const response = await fetch(`${gateway()}${path}`, {
+    const response = await gatewayFetch(`${gateway()}${path}`, {
       ...init,
       // The local token on every request, not only the ones that remembered.
       //
@@ -658,15 +672,61 @@ function findRepoRoot(): string | null {
   return null
 }
 
+async function startMacGateway(): Promise<void> {
+  const root = app.isPackaged
+    ? join(process.resourcesPath, 'chat')
+    : resolve(__dirname, '../../../..')
+  const service = join(root, 'services', 'gateway')
+  const python = app.isPackaged
+    ? join(root, 'python', 'bin', 'python3.12')
+    : join(service, '.venv', 'bin', 'python')
+  runtimeStatus = offlineRuntime(app.getVersion())
+  if (!existsSync(python)) {
+    const detail = 'Missing Chat runtime. Run npm run setup:mac before starting Marvi.'
+    desktop.error(detail)
+    serviceReports = [{ name: 'gateway', state: 'gave up', detail, restarts: 0, output: [] }]
+    runtimeStatus = withServiceReason(runtimeStatus)
+    return
+  }
+  await new Promise<void>((resolveStartup) => {
+    const timer = setTimeout(resolveStartup, 15000)
+    supervisor = new ServiceSupervisor((reports) => {
+      serviceReports = reports
+      if (reports[0]?.state !== 'running') macEndpoint = null
+    })
+    supervisor.add({
+      name: 'gateway',
+      command: python,
+      args: ['-B', '-s', '-m', 'marvi_gateway.mac_desktop'],
+      cwd: join(service, 'src'),
+      env: {
+        PYTHONPATH: '',
+        PYTHONHOME: '',
+        MARVI_LOCAL_TOKEN: localToken,
+        MARVI_HOME: stateDir(),
+        MARVI_LOG_DIR: logsDir(),
+        MARVI_PARENT_PID: String(process.pid),
+        MARVI_LAUNCH_ID: ''
+      },
+      onStdoutLine(line) {
+        const port = Number(/^MARVI_PORT=(\d{1,5})$/.exec(line)?.[1])
+        if (!port || port > 65535 || macEndpoint) return
+        macEndpoint = `http://127.0.0.1:${port}`
+        clearTimeout(timer)
+        resolveStartup()
+      }
+    })
+    supervisor.startAll()
+  })
+}
+
 async function startVoiceStack(): Promise<void> {
   // Logging before anything can fail, so a startup failure is recorded rather
   // than being the one thing nothing wrote down.
   configureLogging(logsDir())
   installCatchers()
   if (macPreview) {
-    desktop.info('macOS desktop preview, local services disabled')
-    runtimeStatus = offlineRuntime(app.getVersion())
-    return
+    return startMacGateway()
   }
   desktop.info('starting the voice stack')
   // Externally managed Gateways need the same authenticated bridge as children.
@@ -1439,7 +1499,7 @@ function publishRuntime(next: RuntimeStatus): RuntimeStatus {
 }
 
 async function gatewayRequest(path: string, init?: RequestInit): Promise<RuntimeStatus> {
-  const response = await fetch(`${gateway()}${path}`, {
+  const response = await gatewayFetch(`${gateway()}${path}`, {
     ...init,
     headers: { 'content-type': 'application/json', ...init?.headers },
     signal: AbortSignal.timeout(1_200)
@@ -1640,7 +1700,7 @@ function startBrowserHost(): void {
     .then(() => {
       const register = async (): Promise<void> => {
         try {
-          await fetch(`${gateway()}/browser/host`, {
+          await gatewayFetch(`${gateway()}/browser/host`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...localHeaders() },
             body: JSON.stringify({ endpoint: browserHost?.endpoint, token: browserHost?.token }),
@@ -1680,7 +1740,7 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 function startApp(): void {
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     app.setAppUserModelId('ai.neuretro.marvi-os')
     if (!macPreview) startBrowserHost()
     // `marvi update` launches the packaged executable with this private flag.
@@ -1707,7 +1767,12 @@ function startApp(): void {
       (_contents, permission, origin) => allowed.has(permission) && isMarviPage(origin)
     )
 
-    void startVoiceStack()
+    const starting = startVoiceStack()
+    if (macPreview) {
+      await starting
+      if (isQuitting) return
+      await refreshGatewayRuntime()
+    }
     hotkeyBindings = hotkeys.load(stateDir())
     applyHotkeys()
     // The updater must stop the detached listener before replacing the build
@@ -1729,7 +1794,7 @@ function startApp(): void {
     ipcMain.handle('marvi:get-runtime', () => runtimeStatus)
     ipcMain.handle('marvi:get-voice-session', async () => {
       if (lowResourceMode) throw new Error('Voice not working in low-resource mode')
-      const response = await fetch(`${gateway()}/livekit/session`, {
+      const response = await gatewayFetch(`${gateway()}/livekit/session`, {
         method: 'POST',
         signal: AbortSignal.timeout(2_000)
       })
@@ -1746,7 +1811,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:set-voice-session-active', async (_event, active) => {
       try {
-        const response = await fetch(`${gateway()}/voice/session-state`, {
+        const response = await gatewayFetch(`${gateway()}/voice/session-state`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ active: Boolean(active) }),
@@ -1764,7 +1829,7 @@ function startApp(): void {
       if (typeof text !== 'string' || !text.trim()) throw new Error('There is nothing to read')
       desktop.info('Chat Read Aloud requested', { chars: text.length })
       try {
-        const response = await fetch(`${gateway()}/speech/read-aloud`, {
+        const response = await gatewayFetch(`${gateway()}/speech/read-aloud`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ text }),
@@ -1792,7 +1857,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:stop-read-aloud', async () => {
       try {
-        const response = await fetch(`${gateway()}/speech/stop`, {
+        const response = await gatewayFetch(`${gateway()}/speech/stop`, {
           method: 'POST',
           signal: AbortSignal.timeout(2_000)
         })
@@ -1921,12 +1986,15 @@ function startApp(): void {
       const pending = runtimeStatus.assistant.confirmation
       if (!pending || pending.token !== token) return runtimeStatus
       try {
-        const response = await fetch(`${gateway()}/confirmations/${encodeURIComponent(token)}`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', ...localHeaders() },
-          body: JSON.stringify({ decision, arguments: pending.arguments }),
-          signal: AbortSignal.timeout(10_000)
-        })
+        const response = await gatewayFetch(
+          `${gateway()}/confirmations/${encodeURIComponent(token)}`,
+          {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', ...localHeaders() },
+            body: JSON.stringify({ decision, arguments: pending.arguments }),
+            signal: AbortSignal.timeout(10_000)
+          }
+        )
         const body = (await response.json()) as { runtime?: unknown }
         const normalized = normalizeRuntimeStatus(body.runtime)
         return normalized ? publishRuntime(normalized) : await refreshGatewayRuntime()
@@ -1986,7 +2054,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:get-audit', async () => {
       try {
-        const response = await fetch(`${gateway()}/audit?limit=100`, {
+        const response = await gatewayFetch(`${gateway()}/audit?limit=100`, {
           signal: AbortSignal.timeout(1_500)
         })
         if (!response.ok) return []
@@ -2059,7 +2127,7 @@ function startApp(): void {
 
     ipcMain.handle('marvi:get-personas', async () => {
       try {
-        const response = await fetch(`${gateway()}/personas`, {
+        const response = await gatewayFetch(`${gateway()}/personas`, {
           signal: AbortSignal.timeout(6_000)
         })
         if (!response.ok) return null
@@ -2071,7 +2139,7 @@ function startApp(): void {
 
     ipcMain.handle('marvi:choose-persona', async (_event, name: string) => {
       try {
-        const response = await fetch(`${gateway()}/personas`, {
+        const response = await gatewayFetch(`${gateway()}/personas`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name }),
@@ -2086,9 +2154,12 @@ function startApp(): void {
 
     ipcMain.handle('marvi:resource-history', async (_event, limit: number) => {
       try {
-        const response = await fetch(`${gateway()}/resources/history?limit=${limit || 240}`, {
-          signal: AbortSignal.timeout(8_000)
-        })
+        const response = await gatewayFetch(
+          `${gateway()}/resources/history?limit=${limit || 240}`,
+          {
+            signal: AbortSignal.timeout(8_000)
+          }
+        )
         if (!response.ok) return null
         return await response.json()
       } catch {
@@ -2098,7 +2169,7 @@ function startApp(): void {
 
     ipcMain.handle('marvi:resource-now', async () => {
       try {
-        const response = await fetch(`${gateway()}/resources/now`, {
+        const response = await gatewayFetch(`${gateway()}/resources/now`, {
           signal: AbortSignal.timeout(30_000)
         })
         if (!response.ok) return null
@@ -2110,7 +2181,7 @@ function startApp(): void {
 
     ipcMain.handle('marvi:hold-resources', async (_event, on: boolean, shutdownRoom = false) => {
       try {
-        const response = await fetch(`${gateway()}/resources`, {
+        const response = await gatewayFetch(`${gateway()}/resources`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -2130,7 +2201,7 @@ function startApp(): void {
 
     ipcMain.handle('marvi:get-resources', async () => {
       try {
-        const response = await fetch(`${gateway()}/resources`, {
+        const response = await gatewayFetch(`${gateway()}/resources`, {
           signal: AbortSignal.timeout(2_000)
         })
         if (!response.ok) return null
@@ -2141,7 +2212,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:get-initiative', async () => {
       try {
-        const response = await fetch(`${gateway()}/initiative`, {
+        const response = await gatewayFetch(`${gateway()}/initiative`, {
           signal: AbortSignal.timeout(2_000)
         })
         if (!response.ok) return null
@@ -2157,7 +2228,7 @@ function startApp(): void {
     // waiting room is right nearly always, and "nearly" is why this exists.
     ipcMain.handle('marvi:say-waiting', async (_event, summary) => {
       try {
-        const response = await fetch(`${gateway()}/mind/waiting/say`, {
+        const response = await gatewayFetch(`${gateway()}/mind/waiting/say`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ summary: typeof summary === 'string' ? summary : '' }),
@@ -2171,7 +2242,7 @@ function startApp(): void {
     ipcMain.handle('marvi:set-mind-settings', async (_event, patch) => {
       if (!patch || typeof patch !== 'object') return null
       try {
-        const response = await fetch(`${gateway()}/initiative`, {
+        const response = await gatewayFetch(`${gateway()}/initiative`, {
           method: 'PUT',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(patch),
@@ -2185,7 +2256,7 @@ function startApp(): void {
     ipcMain.handle('marvi:set-initiative', async (_event, paused) => {
       if (typeof paused !== 'boolean') return null
       try {
-        const response = await fetch(`${gateway()}/initiative`, {
+        const response = await gatewayFetch(`${gateway()}/initiative`, {
           method: 'PUT',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ paused }),
@@ -2198,7 +2269,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:get-decisions', async () => {
       try {
-        const response = await fetch(`${gateway()}/mind/decisions?limit=60`, {
+        const response = await gatewayFetch(`${gateway()}/mind/decisions?limit=60`, {
           signal: AbortSignal.timeout(2_000)
         })
         if (!response.ok) return { decisions: [], events: [] }
@@ -2209,7 +2280,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:get-memory', async () => {
       try {
-        const response = await fetch(`${gateway()}/memory?limit=60`, {
+        const response = await gatewayFetch(`${gateway()}/memory?limit=60`, {
           signal: AbortSignal.timeout(2_000)
         })
         if (!response.ok) return { total: 0, entries: [], summary: {} }
@@ -2221,9 +2292,12 @@ function startApp(): void {
     ipcMain.handle('marvi:get-memory-graph', async (_event, requestedMode) => {
       const mode = requestedMode === 'contacts' ? 'contacts' : 'tree'
       try {
-        const response = await fetch(`${gateway()}/arc/memory/graph?mode=${mode}&limit=1000`, {
-          signal: AbortSignal.timeout(3_000)
-        })
+        const response = await gatewayFetch(
+          `${gateway()}/arc/memory/graph?mode=${mode}&limit=1000`,
+          {
+            signal: AbortSignal.timeout(3_000)
+          }
+        )
         if (!response.ok) return { mode, nodes: [], edges: [] }
         return await response.json()
       } catch {
@@ -2232,7 +2306,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:clear-memory', async () => {
       try {
-        const response = await fetch(`${gateway()}/memory`, {
+        const response = await gatewayFetch(`${gateway()}/memory`, {
           method: 'DELETE',
           signal: AbortSignal.timeout(5_000)
         })
@@ -2440,7 +2514,7 @@ function startApp(): void {
         const route = routes[action]
         if (!route) return { ok: false, detail: 'Unknown Telegram action' }
         try {
-          const response = await fetch(`${gateway()}${route.path}`, {
+          const response = await gatewayFetch(`${gateway()}${route.path}`, {
             method: route.method,
             headers: { 'content-type': 'application/json', ...localHeaders() },
             body: route.body === undefined ? undefined : JSON.stringify(route.body),
@@ -2561,7 +2635,7 @@ function startApp(): void {
     ipcMain.handle('marvi:set-location', async (event, settings) => {
       locationSender(event)
       await locationHost.cancelRead()
-      const response = await fetch(`${gateway()}/location`, {
+      const response = await gatewayFetch(`${gateway()}/location`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', ...localHeaders() },
         body: JSON.stringify(settings),
@@ -2698,7 +2772,7 @@ function startApp(): void {
       )
     )
     const browserRequest = async (path: string, body?: unknown): Promise<unknown> => {
-      const response = await fetch(`${gateway()}/browser${path}`, {
+      const response = await gatewayFetch(`${gateway()}/browser${path}`, {
         method: body === undefined ? 'GET' : 'POST',
         headers: { 'Content-Type': 'application/json', ...localHeaders() },
         body: body === undefined ? undefined : JSON.stringify(body),
@@ -2750,7 +2824,7 @@ function startApp(): void {
       // renderer bug cannot put a state into the store that nothing reads.
       if (!['answered', 'dismissed', 'declined'].includes(state))
         throw new Error('Invalid answer state')
-      const response = await fetch(`${gateway()}/asking/${encodeURIComponent(String(id))}`, {
+      const response = await gatewayFetch(`${gateway()}/asking/${encodeURIComponent(String(id))}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...localHeaders() },
         body: JSON.stringify({ state, answer: typeof answer === 'string' ? answer : '' }),
@@ -2762,7 +2836,7 @@ function startApp(): void {
     ipcMain.handle('marvi:computer-control', async (_event, command) => {
       if (!['stop', 'private', 'resume'].includes(command))
         throw new Error('Invalid computer control')
-      const response = await fetch(`${gateway()}/computer/control`, {
+      const response = await gatewayFetch(`${gateway()}/computer/control`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...localHeaders() },
         body: JSON.stringify({ command }),
@@ -2949,7 +3023,7 @@ function startApp(): void {
     ipcMain.handle('marvi:get-mcp', () => gatewayJson('/mcp'))
     ipcMain.handle('marvi:run-doctor', async () => {
       try {
-        const response = await fetch(`${gateway()}/doctor`, {
+        const response = await gatewayFetch(`${gateway()}/doctor`, {
           signal: AbortSignal.timeout(20_000)
         })
         return response.ok ? await response.json() : null
@@ -2959,7 +3033,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:heal-doctor', async (_event, includeConfirmed) => {
       try {
-        const response = await fetch(`${gateway()}/doctor/heal`, {
+        const response = await gatewayFetch(`${gateway()}/doctor/heal`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ include_confirmed: Boolean(includeConfirmed) }),
@@ -3027,7 +3101,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:copy-diagnostics', async () => {
       try {
-        const response = await fetch(`${gateway()}/doctor/diagnostics`, {
+        const response = await gatewayFetch(`${gateway()}/doctor/diagnostics`, {
           signal: AbortSignal.timeout(20_000)
         })
         if (!response.ok) return null
@@ -3039,9 +3113,12 @@ function startApp(): void {
     ipcMain.handle('marvi:get-logs', async (_event, subsystem) => {
       const name = typeof subsystem === 'string' && subsystem ? subsystem : 'errors'
       try {
-        const response = await fetch(`${gateway()}/logs?subsystem=${encodeURIComponent(name)}`, {
-          signal: AbortSignal.timeout(8_000)
-        })
+        const response = await gatewayFetch(
+          `${gateway()}/logs?subsystem=${encodeURIComponent(name)}`,
+          {
+            signal: AbortSignal.timeout(8_000)
+          }
+        )
         return response.ok ? await response.json() : null
       } catch {
         return null
@@ -3053,7 +3130,7 @@ function startApp(): void {
           typeof threadId === 'string' && threadId
             ? `?thread_id=${encodeURIComponent(threadId)}`
             : ''
-        const response = await fetch(`${gateway()}/chat${query}`, {
+        const response = await gatewayFetch(`${gateway()}/chat${query}`, {
           signal: AbortSignal.timeout(4_000)
         })
         return response.ok
@@ -3065,9 +3142,12 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:get-chat-threads', async (_event, archived) => {
       try {
-        const response = await fetch(`${gateway()}/chat/threads?archived=${archived === true}`, {
-          signal: AbortSignal.timeout(4_000)
-        })
+        const response = await gatewayFetch(
+          `${gateway()}/chat/threads?archived=${archived === true}`,
+          {
+            signal: AbortSignal.timeout(4_000)
+          }
+        )
         const body = response.ok ? ((await response.json()) as { threads?: unknown }) : null
         return Array.isArray(body?.threads) ? body.threads : []
       } catch {
@@ -3076,7 +3156,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:create-chat-thread', async (_event, title) => {
       try {
-        const response = await fetch(`${gateway()}/chat/threads`, {
+        const response = await gatewayFetch(`${gateway()}/chat/threads`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ title: typeof title === 'string' ? title : 'New conversation' }),
@@ -3090,7 +3170,7 @@ function startApp(): void {
     ipcMain.handle('marvi:update-chat-thread', async (_event, id, update) => {
       if (typeof id !== 'string') return null
       try {
-        const response = await fetch(`${gateway()}/chat/threads/${encodeURIComponent(id)}`, {
+        const response = await gatewayFetch(`${gateway()}/chat/threads/${encodeURIComponent(id)}`, {
           method: 'PATCH',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(update ?? {}),
@@ -3106,16 +3186,19 @@ function startApp(): void {
       const pick = (key: string): string =>
         typeof selection?.[key] === 'string' ? selection[key].trim() : ''
       try {
-        const response = await fetch(`${gateway()}/chat/threads/${encodeURIComponent(id)}/model`, {
-          method: 'PUT',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            provider: pick('provider'),
-            model: pick('model'),
-            effort: pick('effort')
-          }),
-          signal: AbortSignal.timeout(5_000)
-        })
+        const response = await gatewayFetch(
+          `${gateway()}/chat/threads/${encodeURIComponent(id)}/model`,
+          {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              provider: pick('provider'),
+              model: pick('model'),
+              effort: pick('effort')
+            }),
+            signal: AbortSignal.timeout(5_000)
+          }
+        )
         return response.ok ? await response.json() : null
       } catch {
         return null
@@ -3157,7 +3240,7 @@ function startApp(): void {
     ipcMain.handle('marvi:delete-chat-thread', async (_event, id) => {
       if (typeof id !== 'string') return false
       try {
-        const response = await fetch(`${gateway()}/chat/threads/${encodeURIComponent(id)}`, {
+        const response = await gatewayFetch(`${gateway()}/chat/threads/${encodeURIComponent(id)}`, {
           method: 'DELETE',
           signal: AbortSignal.timeout(5_000)
         })
@@ -3173,7 +3256,7 @@ function startApp(): void {
     ipcMain.handle('marvi:settle-chat-ask', async (_event, id, answer) => {
       if (typeof id !== 'string' || typeof answer !== 'string') return false
       try {
-        const response = await fetch(`${gateway()}/chat/ask/${encodeURIComponent(id)}`, {
+        const response = await gatewayFetch(`${gateway()}/chat/ask/${encodeURIComponent(id)}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ answer }),
@@ -3190,7 +3273,7 @@ function startApp(): void {
     ipcMain.handle('marvi:upload-chat-attachment', async (_event, input) => {
       if (!input || typeof input !== 'object') return null
       try {
-        const response = await fetch(`${gateway()}/chat/attachments`, {
+        const response = await gatewayFetch(`${gateway()}/chat/attachments`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
@@ -3209,10 +3292,13 @@ function startApp(): void {
     ipcMain.handle('marvi:remove-chat-attachment', async (_event, id) => {
       if (typeof id !== 'string') return false
       try {
-        const response = await fetch(`${gateway()}/chat/attachments/${encodeURIComponent(id)}`, {
-          method: 'DELETE',
-          signal: AbortSignal.timeout(5_000)
-        })
+        const response = await gatewayFetch(
+          `${gateway()}/chat/attachments/${encodeURIComponent(id)}`,
+          {
+            method: 'DELETE',
+            signal: AbortSignal.timeout(5_000)
+          }
+        )
         return response.ok
       } catch {
         return false
@@ -3221,9 +3307,12 @@ function startApp(): void {
     ipcMain.handle('marvi:get-chat-attachment', async (_event, id) => {
       if (typeof id !== 'string') return null
       try {
-        const response = await fetch(`${gateway()}/chat/attachments/${encodeURIComponent(id)}`, {
-          signal: AbortSignal.timeout(5_000)
-        })
+        const response = await gatewayFetch(
+          `${gateway()}/chat/attachments/${encodeURIComponent(id)}`,
+          {
+            signal: AbortSignal.timeout(5_000)
+          }
+        )
         if (!response.ok) return null
         const body = (await response.json()) as { media_type?: unknown; data?: unknown }
         return typeof body.media_type === 'string' && typeof body.data === 'string'
@@ -3260,7 +3349,7 @@ function startApp(): void {
       }
 
       try {
-        const response = await fetch(`${gateway()}/chat/stream`, {
+        const response = await gatewayFetch(`${gateway()}/chat/stream`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
@@ -3333,7 +3422,7 @@ function startApp(): void {
       const pick = (key: string): string | undefined =>
         typeof override?.[key] === 'string' && override[key] ? override[key] : undefined
       try {
-        const response = await fetch(`${gateway()}/chat`, {
+        const response = await gatewayFetch(`${gateway()}/chat`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
@@ -3356,7 +3445,7 @@ function startApp(): void {
           typeof threadId === 'string' && threadId
             ? `?thread_id=${encodeURIComponent(threadId)}`
             : ''
-        const response = await fetch(`${gateway()}/chat${query}`, {
+        const response = await gatewayFetch(`${gateway()}/chat${query}`, {
           method: 'DELETE',
           signal: AbortSignal.timeout(5_000)
         })
@@ -3367,7 +3456,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:start-chat-dictation', async (_event, language) => {
       try {
-        const response = await fetch(`${gateway()}/chat/dictation`, {
+        const response = await gatewayFetch(`${gateway()}/chat/dictation`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ language: typeof language === 'string' ? language : 'en-US' }),
@@ -3385,7 +3474,7 @@ function startApp(): void {
     ipcMain.handle('marvi:push-chat-dictation-audio', async (_event, id, pcm16) => {
       if (typeof id !== 'string' || typeof pcm16 !== 'string') return null
       try {
-        const response = await fetch(
+        const response = await gatewayFetch(
           `${gateway()}/chat/dictation/${encodeURIComponent(id)}/audio`,
           {
             method: 'POST',
@@ -3402,10 +3491,13 @@ function startApp(): void {
     ipcMain.handle('marvi:stop-chat-dictation', async (_event, id) => {
       if (typeof id !== 'string') return null
       try {
-        const response = await fetch(`${gateway()}/chat/dictation/${encodeURIComponent(id)}/stop`, {
-          method: 'POST',
-          signal: AbortSignal.timeout(30_000)
-        })
+        const response = await gatewayFetch(
+          `${gateway()}/chat/dictation/${encodeURIComponent(id)}/stop`,
+          {
+            method: 'POST',
+            signal: AbortSignal.timeout(30_000)
+          }
+        )
         return response.ok ? await response.json() : null
       } catch {
         return null
@@ -3414,10 +3506,13 @@ function startApp(): void {
     ipcMain.handle('marvi:cancel-chat-dictation', async (_event, id) => {
       if (typeof id !== 'string') return false
       try {
-        const response = await fetch(`${gateway()}/chat/dictation/${encodeURIComponent(id)}`, {
-          method: 'DELETE',
-          signal: AbortSignal.timeout(5_000)
-        })
+        const response = await gatewayFetch(
+          `${gateway()}/chat/dictation/${encodeURIComponent(id)}`,
+          {
+            method: 'DELETE',
+            signal: AbortSignal.timeout(5_000)
+          }
+        )
         return response.ok
       } catch {
         return false
@@ -3430,7 +3525,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:get-providers', async () => {
       try {
-        const response = await fetch(`${gateway()}/providers`, {
+        const response = await gatewayFetch(`${gateway()}/providers`, {
           signal: AbortSignal.timeout(5_000)
         })
         if (!response.ok) return null
@@ -3441,9 +3536,12 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:get-usage', async (_event, refresh = true) => {
       try {
-        const response = await fetch(`${gateway()}/usage?refresh=${refresh ? 'true' : 'false'}`, {
-          signal: AbortSignal.timeout(refresh ? 12_000 : 5_000)
-        })
+        const response = await gatewayFetch(
+          `${gateway()}/usage?refresh=${refresh ? 'true' : 'false'}`,
+          {
+            signal: AbortSignal.timeout(refresh ? 12_000 : 5_000)
+          }
+        )
         return response.ok ? normaliseUsagePage(await response.json()) : null
       } catch {
         return null
@@ -3455,7 +3553,7 @@ function startApp(): void {
     // the port, the token and the CSP.
     ipcMain.handle('marvi:get-voice-activity', async () => {
       try {
-        const response = await fetch(`${gateway()}/voice/activity`, {
+        const response = await gatewayFetch(`${gateway()}/voice/activity`, {
           signal: AbortSignal.timeout(4_000)
         })
         return response.ok ? await response.json() : null
@@ -3466,7 +3564,7 @@ function startApp(): void {
 
     ipcMain.handle('marvi:get-calendar', async () => {
       try {
-        const response = await fetch(`${gateway()}/calendar/upcoming?limit=8`, {
+        const response = await gatewayFetch(`${gateway()}/calendar/upcoming?limit=8`, {
           // Longer than the others: this one goes out to Google through
           // Composio, and a card that gives up at four seconds shows "not
           // connected" over a calendar that is merely slow.
@@ -3480,7 +3578,7 @@ function startApp(): void {
 
     ipcMain.handle('marvi:get-wake', async (): Promise<WakeStatus | null> => {
       try {
-        const response = await fetch(`${gateway()}/voice/wake`, {
+        const response = await gatewayFetch(`${gateway()}/voice/wake`, {
           signal: AbortSignal.timeout(5_000)
         })
         if (!response.ok) return null
@@ -3547,7 +3645,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:get-voices', async (): Promise<VoicePage | null> => {
       try {
-        const response = await fetch(`${gateway()}/voices`, {
+        const response = await gatewayFetch(`${gateway()}/voices`, {
           signal: AbortSignal.timeout(5_000)
         })
         if (!response.ok) return null
@@ -3586,7 +3684,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:get-announcer-voices', async () => {
       try {
-        const response = await fetch(`${gateway()}/announcer/voices`, {
+        const response = await gatewayFetch(`${gateway()}/announcer/voices`, {
           signal: AbortSignal.timeout(5_000)
         })
         return response.ok ? await response.json() : null
@@ -3596,7 +3694,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:get-voice-clones', async (): Promise<VoiceClonePage | null> => {
       try {
-        const response = await fetch(`${gateway()}/voices/clones`, {
+        const response = await gatewayFetch(`${gateway()}/voices/clones`, {
           signal: AbortSignal.timeout(5_000)
         })
         if (!response.ok) return null
@@ -3633,7 +3731,7 @@ function startApp(): void {
       if (chosen.canceled || !chosen.filePaths[0]) return { ok: false, detail: '' }
       try {
         const audio = await readFile(chosen.filePaths[0])
-        const response = await fetch(`${gateway()}/voices/clones`, {
+        const response = await gatewayFetch(`${gateway()}/voices/clones`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', ...localHeaders() },
           body: JSON.stringify({ engine, name, audio: audio.toString('base64') }),
@@ -3649,7 +3747,7 @@ function startApp(): void {
     ipcMain.handle('marvi:remove-voice-clone', async (_event, engine, voice) => {
       if (typeof engine !== 'string' || typeof voice !== 'string') return false
       try {
-        const response = await fetch(
+        const response = await gatewayFetch(
           `${gateway()}/voices/clones/${encodeURIComponent(engine)}/${encodeURIComponent(voice)}`,
           {
             method: 'DELETE',
@@ -3666,7 +3764,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:get-recognisers', async (): Promise<RecogniserPage | null> => {
       try {
-        const response = await fetch(`${gateway()}/recognisers`, {
+        const response = await gatewayFetch(`${gateway()}/recognisers`, {
           signal: AbortSignal.timeout(5_000)
         })
         if (!response.ok) return null
@@ -3694,7 +3792,7 @@ function startApp(): void {
     ipcMain.handle('marvi:connect-local', async (_event, name) => {
       if (typeof name !== 'string' || !name) return null
       try {
-        const response = await fetch(`${gateway()}/providers/${name}/connect`, {
+        const response = await gatewayFetch(`${gateway()}/providers/${name}/connect`, {
           method: 'POST',
           // Long enough for a local server that is starting up, short enough
           // that a wrong port does not hang the button.
@@ -3721,7 +3819,7 @@ function startApp(): void {
         // Longer than the other calls on purpose: this one can reach several
         // providers' APIs, and a picker that gives up at five seconds is a
         // picker that looks empty on a slow network.
-        const response = await fetch(`${gateway()}/models?${query}`, {
+        const response = await gatewayFetch(`${gateway()}/models?${query}`, {
           signal: AbortSignal.timeout(20_000)
         })
         return response.ok ? normaliseModelPage(await response.json()) : null
@@ -3733,9 +3831,12 @@ function startApp(): void {
       const query = new URLSearchParams()
       if (typeof model === 'string' && model) query.set('model', model)
       try {
-        const response = await fetch(`${gateway()}/providers/openrouter/upstreams?${query}`, {
-          signal: AbortSignal.timeout(15_000)
-        })
+        const response = await gatewayFetch(
+          `${gateway()}/providers/openrouter/upstreams?${query}`,
+          {
+            signal: AbortSignal.timeout(15_000)
+          }
+        )
         return response.ok ? normaliseUpstreamPage(await response.json()) : null
       } catch {
         return null
@@ -3744,7 +3845,7 @@ function startApp(): void {
     /** Tell the Gateway the worker is going away, so the UI stops offering JOIN. */
     const markVoiceWorkerStarting = async (): Promise<void> => {
       try {
-        await fetch(`${gateway()}/voice/agent`, {
+        await gatewayFetch(`${gateway()}/voice/agent`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
@@ -3763,7 +3864,7 @@ function startApp(): void {
     ipcMain.handle('marvi:set-provider-settings', async (_event, values) => {
       if (typeof values !== 'object' || values === null) return null
       try {
-        const response = await fetch(`${gateway()}/providers/settings`, {
+        const response = await gatewayFetch(`${gateway()}/providers/settings`, {
           method: 'PUT',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ values }),
@@ -3804,7 +3905,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:get-memory-settings', async () => {
       try {
-        const response = await fetch(`${gateway()}/memory/settings`, {
+        const response = await gatewayFetch(`${gateway()}/memory/settings`, {
           signal: AbortSignal.timeout(5_000)
         })
         return response.ok ? normaliseMemory(await response.json()) : null
@@ -3815,7 +3916,7 @@ function startApp(): void {
     ipcMain.handle('marvi:set-memory-settings', async (_event, update) => {
       if (!isRecord(update)) return null
       try {
-        const response = await fetch(`${gateway()}/memory/settings`, {
+        const response = await gatewayFetch(`${gateway()}/memory/settings`, {
           method: 'PUT',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(update),
@@ -3828,7 +3929,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:get-skill-proposal', async () => {
       try {
-        const response = await fetch(`${gateway()}/memory/proposal`, {
+        const response = await gatewayFetch(`${gateway()}/memory/proposal`, {
           signal: AbortSignal.timeout(5_000)
         })
         if (!response.ok) return null
@@ -3840,7 +3941,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:settle-skill-proposal', async (_event, accept) => {
       try {
-        const response = await fetch(`${gateway()}/memory/proposal`, {
+        const response = await gatewayFetch(`${gateway()}/memory/proposal`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ accept: accept === true }),
@@ -3853,7 +3954,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:get-language', async () => {
       try {
-        const response = await fetch(`${gateway()}/language`, {
+        const response = await gatewayFetch(`${gateway()}/language`, {
           signal: AbortSignal.timeout(5_000)
         })
         return response.ok ? normaliseLanguage(await response.json()) : null
@@ -3864,7 +3965,7 @@ function startApp(): void {
     ipcMain.handle('marvi:set-language', async (_event, update) => {
       if (!isRecord(update)) return null
       try {
-        const response = await fetch(`${gateway()}/language`, {
+        const response = await gatewayFetch(`${gateway()}/language`, {
           method: 'PUT',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(update),
@@ -3877,7 +3978,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:get-workspace', async () => {
       try {
-        const response = await fetch(`${gateway()}/workspace`, {
+        const response = await gatewayFetch(`${gateway()}/workspace`, {
           signal: AbortSignal.timeout(5_000)
         })
         return response.ok ? normaliseWorkspace(await response.json()) : null
@@ -3888,7 +3989,7 @@ function startApp(): void {
     ipcMain.handle('marvi:set-workspace', async (_event, update) => {
       if (typeof update !== 'object' || update === null) return null
       try {
-        const response = await fetch(`${gateway()}/workspace`, {
+        const response = await gatewayFetch(`${gateway()}/workspace`, {
           method: 'PUT',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(update),
@@ -3912,7 +4013,7 @@ function startApp(): void {
       // user's own turn, from the renderer, because that is what an answer is.
       if (!isRecord(update)) return false
       try {
-        const response = await fetch(`${gateway()}/voice/question/answer`, {
+        const response = await gatewayFetch(`${gateway()}/voice/question/answer`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
@@ -3932,7 +4033,7 @@ function startApp(): void {
       // into the room the way a clarify answer is.
       if (!isRecord(update)) return false
       try {
-        const response = await fetch(`${gateway()}/voice/secret`, {
+        const response = await gatewayFetch(`${gateway()}/voice/secret`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({
@@ -4037,7 +4138,7 @@ function startApp(): void {
     ipcMain.handle('marvi:start-oauth', async (_event, name) => {
       if (typeof name !== 'string') return { ok: false, detail: 'no provider' }
       try {
-        const response = await fetch(`${gateway()}/providers/${name}/oauth/start`, {
+        const response = await gatewayFetch(`${gateway()}/providers/${name}/oauth/start`, {
           method: 'POST',
           signal: AbortSignal.timeout(8_000)
         })
@@ -4056,7 +4157,7 @@ function startApp(): void {
     ipcMain.handle('marvi:poll-oauth', async (_event, name) => {
       if (typeof name !== 'string') return null
       try {
-        const response = await fetch(`${gateway()}/providers/${name}/oauth/status`, {
+        const response = await gatewayFetch(`${gateway()}/providers/${name}/oauth/status`, {
           signal: AbortSignal.timeout(5_000)
         })
         return response.ok ? await response.json() : null
@@ -4067,7 +4168,7 @@ function startApp(): void {
     ipcMain.handle('marvi:disconnect-provider', async (_event, name) => {
       if (typeof name !== 'string') return null
       try {
-        const response = await fetch(`${gateway()}/providers/${name}/disconnect`, {
+        const response = await gatewayFetch(`${gateway()}/providers/${name}/disconnect`, {
           method: 'POST',
           signal: AbortSignal.timeout(8_000)
         })
@@ -4078,7 +4179,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:get-identity', async () => {
       try {
-        const response = await fetch(`${gateway()}/identity`, {
+        const response = await gatewayFetch(`${gateway()}/identity`, {
           signal: AbortSignal.timeout(3_000)
         })
         return response.ok ? await response.json() : null
@@ -4089,7 +4190,7 @@ function startApp(): void {
     ipcMain.handle('marvi:set-identity', async (_event, update) => {
       if (typeof update !== 'object' || update === null) return null
       try {
-        const response = await fetch(`${gateway()}/identity`, {
+        const response = await gatewayFetch(`${gateway()}/identity`, {
           method: 'PUT',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(update),
@@ -4102,7 +4203,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:get-room-events', async () => {
       try {
-        const response = await fetch(`${gateway()}/room/events?limit=40`, {
+        const response = await gatewayFetch(`${gateway()}/room/events?limit=40`, {
           signal: AbortSignal.timeout(1_500)
         })
         if (!response.ok) return []
@@ -4117,7 +4218,7 @@ function startApp(): void {
     ipcMain.handle('marvi:visitor-photos-seen', async (_event, photos: unknown) => {
       if (!Array.isArray(photos)) return 0
       try {
-        const response = await fetch(`${gateway()}/room/visitor-photos/seen`, {
+        const response = await gatewayFetch(`${gateway()}/room/visitor-photos/seen`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', ...localHeaders() },
           body: JSON.stringify({
@@ -4139,7 +4240,7 @@ function startApp(): void {
     // registered, and the allowlist here keeps it to the room.
     ipcMain.handle('marvi:get-auxiliary', async () => {
       try {
-        const response = await fetch(`${gateway()}/auxiliary`, {
+        const response = await gatewayFetch(`${gateway()}/auxiliary`, {
           signal: AbortSignal.timeout(5_000)
         })
         if (!response.ok) return null
@@ -4162,7 +4263,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:get-room-health', async () => {
       try {
-        const response = await fetch(`${gateway()}/tools/room_health`, {
+        const response = await gatewayFetch(`${gateway()}/tools/room_health`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ arguments: {} }),
@@ -4177,7 +4278,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:get-face-library', async () => {
       try {
-        const response = await fetch(`${gateway()}/room/vision/faces`, {
+        const response = await gatewayFetch(`${gateway()}/room/vision/faces`, {
           signal: AbortSignal.timeout(8_000)
         })
         return response.ok ? await response.json() : null
@@ -4197,7 +4298,7 @@ function startApp(): void {
         return { status: 'failed', error: `not a room control: ${String(tool)}` }
       }
       try {
-        const response = await fetch(`${gateway()}/tools/${tool}`, {
+        const response = await gatewayFetch(`${gateway()}/tools/${tool}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ arguments: args ?? {} }),
@@ -4210,7 +4311,7 @@ function startApp(): void {
     })
     ipcMain.handle('marvi:get-room-state', async () => {
       try {
-        const response = await fetch(`${gateway()}/tools/room_state`, {
+        const response = await gatewayFetch(`${gateway()}/tools/room_state`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ arguments: {} }),
@@ -4308,8 +4409,8 @@ function startApp(): void {
       screen.on('display-added', repositionPet)
       screen.on('display-removed', repositionPet)
       screen.on('display-metrics-changed', repositionPet)
-      startGatewayPolling()
     }
+    startGatewayPolling()
 
     app.on('activate', showMainWindow)
   })

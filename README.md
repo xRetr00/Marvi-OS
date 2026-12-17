@@ -17,10 +17,11 @@
   <a href="#start-with-marvi">Get started</a>
 </p>
 
-**macOS developer preview** — The control center and Dynamic Island can run
-offline on Apple Silicon. With Node 24 and npm 11, run `npm ci` followed by
-`npm run dev` from the repository root. Use `npm run build:mac` for a local
-app bundle. [Build instructions and limitations](docs/phases/macos.md)
+**macOS Chat preview** — Apple Silicon now supports streaming text Chat,
+saved threads and the Python Gateway. With Node 24, npm 11 and uv, run
+`npm ci`, `npm run setup:mac`, `npm run build:mac`, then `npm run chat:mac`
+for the optional local MLX model. The app bundle can also use a provider
+you configure. [Mac setup, tests and limits](docs/phases/macos.md)
 
 ---
 

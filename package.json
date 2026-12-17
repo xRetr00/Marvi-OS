@@ -10,6 +10,8 @@
     "dev": "npm run dev --workspace marvi-os-desktop",
     "build": "npm run build --workspace marvi-os-desktop",
     "build:unpack": "npm run build:unpack --workspace marvi-os-desktop",
+    "chat:mac": "uv run --no-project --script scripts/local-chat-macos.py",
+    "setup:mac": "node scripts/mac-python.cjs",
     "test:mac": "electron scripts/smoke-macos.cjs",
     "build:mac": "npm run build:mac --workspace marvi-os-desktop",
     "build:win": "npm run build:win --workspace marvi-os-desktop",

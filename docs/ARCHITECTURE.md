@@ -1,9 +1,11 @@
 # Architecture
 
-On macOS the [desktop preview](phases/macos.md) runs the Electron shell
-offline. Main owns the menu bar, windows and local preferences. It skips the
-browser host, service supervision, Gateway polling and Windows native helpers.
-The preview writes no Gateway token and claims no service processes.
+On macOS, Electron supervises a [Chat Gateway](phases/macos.md) as a direct
+Python child. The child binds an OS-assigned loopback port and reports it on
+stdout. Main attaches its per-launch token only to that origin, refusing
+redirects. The private listener guards Chat, runtime, model and provider routes.
+It skips Windows service discovery, voice inference, agent tools, background
+plugins and browser automation. The optional MLX launcher owns the model server.
 
 Multi-step work runs in Gateway-owned sub-agents (ADR-028,
 [Phase 16](phases/16-sub-agents.md)). `delegate` starts a background job and

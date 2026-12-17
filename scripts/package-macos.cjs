@@ -20,6 +20,8 @@ try {
     '-c.directories.output=' + staging
   ])
   const bundle = join(staging, arch === 'x64' ? 'mac' : 'mac-' + arch, 'Marvi OS.app')
+  require('./mac-python.cjs')(bundle)
+  run('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', '--timestamp=none', bundle])
   run('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle])
   mkdirSync(output, { recursive: true })
   run('/usr/bin/ditto', [
