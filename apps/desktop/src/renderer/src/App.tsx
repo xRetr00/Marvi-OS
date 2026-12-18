@@ -7533,7 +7533,10 @@ export default function App(): React.JSX.Element {
   if (window.marvi?.isMac) {
     return (
       <TooltipProvider>
-        <MacShell brand={<BrandIcon />} providers={<ProvidersPanel />} />
+        <MacShell
+          brand={<BrandIcon className="brand-icon-sidebar" />}
+          providers={<ProvidersPanel />}
+        />
       </TooltipProvider>
     )
   }

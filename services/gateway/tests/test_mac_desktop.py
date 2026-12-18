@@ -204,9 +204,9 @@ def test_mac_echo_and_interruption():
         assert client.post(path + "/audio", json=data).json()["kind"] == "partial"
         client.delete(path)
 
-    def room(ref):
+    def room(ref, first=1280):
         mic = np.random.default_rng(555).normal(0, 10, len(ref))
-        for delay, gain in [(1280, 0.4), (1620, 0.11), (2240, 0.05)]:
+        for delay, gain in [(first, 0.4), (first + 340, 0.11), (first + 960, 0.05)]:
             mic[delay:] += ref[:-delay] * gain
         return mic
 
@@ -215,14 +215,17 @@ def test_mac_echo_and_interruption():
             yield tuple(s[index:index + 320].astype("<i2").tobytes() for s in (mic, ref))
 
     ref = np.concatenate([far, np.zeros(24000)])
-    mic = room(ref)
-    echo = EchoCanceller()
-    out = b"".join(echo.process(m, r) for m, r in frames(mic, ref))
-    filtered = np.frombuffer(out, "<i2").astype(float)
-    reduction = 10 * np.log10(np.sum(mic ** 2) / max(1, filtered @ filtered))
-    assert reduction > 15, reduction
-    worker = HandsFree()
-    assert all(worker.feed(m, r)["kind"] == "partial" for m, r in frames(mic, ref))
+    for delay_ms in (20, 80, 160, 220, 250):
+        delayed = room(ref, delay_ms * 16)
+        echo = EchoCanceller()
+        out = b"".join(echo.process(m, r) for m, r in frames(delayed, ref))
+        filtered = np.frombuffer(out, "<i2").astype(float)
+        reduction = 10 * np.log10(np.sum(delayed ** 2) / max(1, filtered @ filtered))
+        assert reduction > 15, (delay_ms, reduction)
+        worker = HandsFree()
+        assert all(
+            worker.feed(m, r)["kind"] == "partial" for m, r in frames(delayed, ref)
+        ), delay_ms
 
     # The user starts 500 ms into the reply. Playback stops 400 ms later.
     ref[14400:] = 0
@@ -234,3 +237,24 @@ def test_mac_echo_and_interruption():
     assert [event["kind"] for _, event in signals] == ["speech", "utterance"]
     assert 25 <= signals[0][0] < 45
     assert "capital" in signals[1][1]["text"].lower()
+
+
+def test_mac_standby_soak():
+    """Exercise two hours of 80 ms input packets without a physical recording."""
+    import pytest
+
+    from marvi_gateway.mac_voice import ASSETS, HandsFree
+
+    if sys.platform != "darwin" or not (ASSETS / "libspeexdsp.1.dylib").exists():
+        pytest.skip("requires the Apple Silicon voice build")
+    import numpy as np
+
+    worker = HandsFree()
+    rng = np.random.default_rng(234)
+    for minute in range(120):
+        for _ in range(750):
+            packet = rng.normal(0, 9, 1280).astype("<i2").tobytes()
+            assert worker.feed(packet)["kind"] == "partial", minute
+        assert not worker.active
+        assert len(worker.pending) == len(worker.reference) == 0
+        assert len(worker.audio) <= 15 * worker.FRAME

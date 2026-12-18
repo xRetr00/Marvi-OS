@@ -21,7 +21,8 @@ interface Capture {
 
 export function useDictation(
   onText: (text: string) => void,
-  enabled = true
+  enabled = true,
+  mode: 'dictation' | 'meter' = 'dictation'
 ): {
   device: string
   play: (text: string) => Promise<void>
@@ -84,6 +85,7 @@ export function useDictation(
       setPartial('')
       setError('')
       let id = ''
+      let meterTimer: number | undefined
       let stream: MediaStream | undefined
       let context: AudioContext | undefined
       try {
@@ -105,6 +107,14 @@ export function useDictation(
           video: false
         })
         if (turn !== generation.current) return
+        const openedAt = performance.now()
+        if (mode === 'meter') {
+          meterTimer = window.setTimeout(() => {
+            if (generation.current !== turn) return
+            stream?.getTracks().forEach((track) => track.stop())
+            cancel()
+          }, 5000)
+        }
         context = new AudioContext(bounded ? { sampleRate: 16000 } : undefined)
         await context.resume()
         if (turn !== generation.current) return
@@ -121,11 +131,12 @@ export function useDictation(
             setError('Recognition fell behind. Restart hands-free listening.')
             return
           }
+          const rms = Math.sqrt(samples.reduce((total, x) => total + x * x, 0) / samples.length)
+          setLevel(Math.min(1, rms * 10))
+          if (mode === 'meter') return
           const pcm = pcm16Base64(samples, rate)
           const reference =
             sessionMode && reply?.some(Boolean) ? pcm16Base64(reply, rate) : undefined
-          const rms = Math.sqrt(samples.reduce((total, x) => total + x * x, 0) / samples.length)
-          setLevel(Math.min(1, rms * 10))
           queue.current = queue.current
             .then(async () => {
               if (turn !== generation.current) return
@@ -145,6 +156,10 @@ export function useDictation(
         }
         const lost = (): void => {
           if (turn !== generation.current || capture.current?.id !== id) return
+          if (mode === 'meter' && performance.now() - openedAt >= 4900) {
+            cancel()
+            return
+          }
           if (bounded && sessionMode && !retry && !document.hidden) {
             // Never splice two devices into a turn. Reconnect once in standby.
             sessionMode.reset()
@@ -186,6 +201,19 @@ export function useDictation(
               }
             }, 500)
           : undefined
+        // An unplugged pinned input can keep delivering silence on Chromium.
+        // Ignore unrelated device changes and stale enumeration callbacks.
+        const checkRoute = async (): Promise<void> => {
+          if (!session.input) return
+          const devices = await navigator.mediaDevices.enumerateDevices().catch(() => null)
+          if (
+            devices &&
+            !devices.some((d) => d.kind === 'audioinput' && d.deviceId === session.input)
+          )
+            lost()
+        }
+        if (bounded && session.input)
+          navigator.mediaDevices.addEventListener('devicechange', checkRoute)
         track.addEventListener('ended', lost)
         capture.current = {
           id,
@@ -196,6 +224,8 @@ export function useDictation(
           cleanup: () => {
             track.removeEventListener('ended', lost)
             clearInterval(check)
+            clearTimeout(meterTimer)
+            navigator.mediaDevices.removeEventListener('devicechange', checkRoute)
             if (legacy) {
               legacy.onaudioprocess = null
               legacy.disconnect()
@@ -218,6 +248,7 @@ export function useDictation(
         }
       } finally {
         if (capture.current?.id !== id) {
+          clearTimeout(meterTimer)
           stream?.getTracks().forEach((track) => track.stop())
           if (context) void context.close()
           if (id) void window.marvi.cancelChatDictation(id)
@@ -225,7 +256,7 @@ export function useDictation(
         if (turn === generation.current) setStarting(false)
       }
     },
-    [active, bounded, cancel, enabled, release, starting, transcribing]
+    [active, bounded, cancel, enabled, mode, release, starting, transcribing]
   )
 
   const stop = useCallback(async () => {

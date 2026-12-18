@@ -162,12 +162,49 @@ async function checkUI(win) {
           await delay(100)
         }
         assert.match(await run("document.querySelector('.mx-test').innerText"), /Signal detected/)
+        assert.equal(await run("!!document.querySelector('.mx-setup [role=alert]')"), false)
+        // A pinned track may stay open when the device disappears from the input list.
+        await run("document.querySelector('.mx-test button').click()")
+        await waitFor('.mx-test[data-active="true"]')
+        try {
+          await run(`{
+            const media = navigator.mediaDevices
+            media.enumerateDevices = async () => []
+            media.dispatchEvent(new Event('devicechange'))
+          }`)
+          await waitFor('.mx-test[data-active="false"]')
+          assert.match(await run("document.querySelector('.mx-setup [role=alert]')?.innerText"), /Microphone stopped/)
+        } finally {
+          await run(`{
+            const media = navigator.mediaDevices
+            delete media.enumerateDevices
+            media.dispatchEvent(new Event('devicechange'))
+          }`)
+          await waitFor('select[aria-label="Microphone"] option:nth-child(2)')
+        }
         assert.equal((await run('window.marvi.getChat()')).messages.length, 0)
       }
     }
   }
+  // Simulate a TCC change only in this isolated fake-device Electron process.
+  if (info.permission === 'granted') {
+    const { systemPreferences } = require('electron')
+    const original = systemPreferences.getMediaAccessStatus
+    try {
+      await run("document.querySelector('.mx-test button').click()")
+      await waitFor('.mx-test[data-active="true"]')
+      systemPreferences.getMediaAccessStatus = type => type === 'microphone' ? 'denied' : original.call(systemPreferences, type)
+      await waitFor('[data-permission="denied"]')
+      await waitFor('.mx-test[data-active="false"]')
+      assert.equal((await run('window.marvi.getChat()')).messages.length, 0)
+    } finally {
+      systemPreferences.getMediaAccessStatus = original
+      await run("window.dispatchEvent(new Event('focus'))")
+    }
+    await waitFor('[data-permission="granted"]')
+  }
   for (const [i, name] of ['Voice','Chat','Providers'].entries()) {
-    await run(`document.querySelectorAll('.mx-nav')[${i}].click()`)
+    await run(`window.dispatchEvent(new KeyboardEvent("keydown", {metaKey:true, key:"${i+1}"}))`)
     await waitFor('.mx-' + name.toLowerCase() + '-page')
     await capture(name)
   }
@@ -221,14 +258,16 @@ async function check() {
         win.webContents.setBackgroundThrottling(false)
         const result = await win.webContents.executeJavaScript(`(async () => {
           const wait = ms => new Promise(r => setTimeout(r,ms))
+          let stage = 0
           const until = async fn => {
+            stage++
             for (let i = 0; i < 400; i++) {
               if (fn()) return
               const error = document.querySelector('.mac-voice [role=alert]')
               if (error) throw new Error(error.innerText)
               await wait(100)
             }
-            throw new Error('Timeout: ' + fn.toString() + ' ' + document.querySelector('.mac-voice')?.innerText)
+            throw new Error('Timeout at step ' + stage + ': ' + fn.toString() + ' ' + document.querySelector('.mac-signal')?.textContent)
           }
           const button = text => Array.from(document.querySelectorAll('.mac-actions button')).find(el => el.textContent.trim() === text)
           const nav = () => Array.from(document.querySelectorAll('.nav-item')).find(el => el.querySelector('.nav-label')?.textContent === 'Voice')

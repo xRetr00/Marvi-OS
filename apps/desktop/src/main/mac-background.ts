@@ -74,7 +74,13 @@ export class MacBackground {
       }
       child.on('error', fail)
       child.on('exit', (code) => {
-        if (code === 11 && this.epoch === epoch)
+        if (this.epoch !== epoch) return
+        if (code === 8) this.stop('Microphone permission lost. Check access in Setup.')
+        else if (code === 9)
+          this.stop(
+            'Audio route changed. Check the background input in Setup and restart listening.'
+          )
+        else if (code === 11)
           this.stop('Background input unavailable. Choose a connected device in Setup.')
         else fail()
       })
@@ -157,7 +163,10 @@ export class MacBackground {
     if (kind !== 'utterance') return
     const command = voiceCommand(text, awake)
     if (command.kind === 'off') return this.stop()
-    if (command.kind === 'standby') return this.update('standby')
+    if (command.kind === 'standby') {
+      clearTimeout(this.wakeTimer)
+      return this.update('standby')
+    }
     if (command.kind === 'send' && !repeatsPlayback(command.request, this.overlap)) {
       void this.answer(command.request)
     } else if (awake || command.kind === 'wake') this.listen()

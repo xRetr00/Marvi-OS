@@ -1,5 +1,16 @@
 # Implementation Log
 
+## 2026-12-18 — Restore desktop styling and improve Mac microphone recovery
+
+- Restored the original sidebar, Voice grid, particle colors, background,
+  calendar and activity view. Kept Mac setup, shortcuts and supported controls.
+- Kept the level check local. Added active authorization monitoring, pinned
+  input loss handling, renderer crash cleanup and helper exit diagnostics.
+- Added a playback-only speech onset check after reproducing false activity
+  from long delayed echoes. The [phase log](phases/macos.md) records the
+  physical level check, accelerated standby tests and synthetic room results.
+  See the [roadmap](MACOS-ROADMAP.md) for outstanding hardware tests.
+
 ## 2026-12-17 — Mac setup and Voice controls
 
 - Added Mac navigation, first-run setup, permission diagnostics, a timed

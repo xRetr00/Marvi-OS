@@ -38,8 +38,8 @@ Marvi opens Voice on the next launch. Press **⌘,** to revisit Setup.
   and does not need Apple Speech Recognition access.
 - **Microphone** selects the input for Chat dictation, tap-to-talk and
   foreground hands-free. Device names may only appear after granting access.
-  **Test mic** samples the level for up to five seconds, then cancels the
-  local capture without sending a Chat message. Stop it early with **End test**.
+  **Test mic** samples the level for up to five seconds. The renderer computes
+  the meter before audio encoding and sends no samples to the Gateway. Stop it early with **End test**.
 - **Background input** selects the native helper's input independently.
   Stop listening before changing devices. If the selected route becomes
   unavailable, reconnect it or select **System default**. Marvi does not
@@ -125,6 +125,15 @@ The Swift helper uses AVAudioEngine voice processing and the background input.
 The foreground AudioWorklet and SpeexDSP measurements below apply only to
 foreground mode. Physical device qualification for the Swift path is open.
 See the [native Mac roadmap](../MACOS-ROADMAP.md) for the remaining work.
+
+## Permission and route recovery
+
+During capture Marvi checks microphone authorization once per second.
+Denial or restriction stops listening and returns to Setup if the app
+remains running. Restore permission, then start again explicitly. If the
+native helper reports a route change, choose the intended background input
+and rearm it. A disconnected pinned foreground microphone goes through the
+same bounded loss handler as an ended track.
 
 ## Foreground microphone reliability
 
@@ -318,3 +327,48 @@ Swift 6.4.2, Python 3.12.16 and local MLX Qwen2.5-1.5B-Instruct 4-bit.
 The runtime reports degraded because Windows live voice, vision, room and accounts
 are offline. Browser automation, agent tools, desktop pet and the
 Windows updater remain unavailable. Mac navigation omits these controls. Intel, Windows and cloud provider calls were not tested in this pass.
+
+### Restored desktop UI and audio reliability — 2026-12-18
+
+Apple M4, macOS 27.3, Electron 43.4.1, Python 3.12.16 and local MLX
+Qwen2.5-1.5B-Instruct 4-bit, based on [3d00d9a6](https://github.com/xRetr00/Marvi-OS/commit/3d00d9a6).
+Voice uses the desktop layout with Mac audio controls. Checked the shared
+sidebar, grid, original orb and calendar at 1180 × 760. At 920 × 620 the
+calendar collapses to leave the activity panel and controls visible.
+
+- One authorized five-second default microphone level check on this Mac
+  reached 0.105 on the normalized UI meter. One track opened and ended.
+  No audio was saved or sent for recognition. Chat remained empty. The
+  external cutoff triggered a stopped-track warning. The app now starts
+  the timer when capture opens and treats the meter deadline as completion.
+  Subsequent checks used synthetic devices only.
+- Two hours of simulated standby delivered 90,000 packets of 80 ms Gaussian
+  noise (seed 234, standard deviation 9 PCM16 units) through SpeexDSP and
+  WebRTC VAD. No speech events occurred. Buffered pre-roll stayed at or below
+  300 ms. A separate fake-clock test simulates twelve ten-minute native
+  sessions and checks timer cleanup and absence of Chat requests.
+- A synthetic three-path room produced false speech starts at 220 and 250 ms.
+  With the new onset check, direct delays of 20, 80, 160, 220 and 250 ms
+  produced zero starts and measured 36.4, 36.7, 34.3, 33.6 and 24.3 dB
+  attenuation respectively. Reflections followed the direct path by 340
+  and 960 samples. Reproduce with the room generator in
+  `test_mac_echo_and_interruption`. The threshold may miss very quiet
+  interruptions. Check speech levels across real rooms before release.
+- A simulated authorization change stopped capture and refreshed Setup.
+  No macOS privacy settings were changed. Testing actual permission
+  revocation, USB and Bluetooth unplug, loudspeaker echo, battery use and
+  continuous real-time operation still requires physical qualification.
+- 641 desktop and 258 targeted Gateway tests passed. The extended echo test
+  also passed separately with the attenuation assertion at every delay. Type
+  checks passed. Lint reported 109 existing warnings and no errors.
+- Electron UI smoke simulated loss of the selected microphone while the
+  track was still live. It verified cancellation, permission recovery and
+  empty Chat history. The local composer, hidden background fixture, menu,
+  Island and simulated session transitions passed. Two foreground runs
+  passed with 506 ms and 510 ms to interrupt respectively, measured from
+  scheduling the synthetic interruption. The second included the playback
+  onset check. The previous timeouts did not recur. Their cause remains open.
+- Built the arm64 ZIP. Verified the extracted app and helper signatures,
+  enumerated three native inputs and rendered a WAV with bundled Python.
+  An isolated packaged MLX launch reached Gateway startup. The preview is
+  ad-hoc signed and has no notarization.

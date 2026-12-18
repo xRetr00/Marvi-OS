@@ -6,11 +6,9 @@ import {
   ChevronDown,
   Cpu,
   ExternalLink,
-  MessageCircle,
   Mic,
   Play,
   RefreshCw,
-  SlidersHorizontal,
   Square,
   Volume2
 } from 'lucide-react'
@@ -20,9 +18,11 @@ import { useDictation } from '../chat/useDictation'
 import { $runtimeState, applyRuntimeState } from '../store/voice-state'
 import { MacVoice } from './mac-voice'
 import { useBackgroundVoice } from './use-background-voice'
+import { AbstractIcon } from './abstract-icon'
+import { ElectricGazeBackground } from './ElectricGazeBackground'
 import './mac-shell.css'
 
-const tabs = { Voice: AudioLines, Chat: MessageCircle, Providers: Cpu, Setup: SlidersHorizontal }
+const tabs = { Voice: 'voice', Chat: 'chat', Providers: 'providers', Setup: 'settings' } as const
 type Page = keyof typeof tabs
 type AudioProps = {
   info: MacDiagnostics
@@ -152,18 +152,15 @@ function Setup({
 }): React.JSX.Element {
   const { info } = audio
   const runtime = useStore($runtimeState)
-  const test = useDictation(() => {}, !audio.disabled)
+  const test = useDictation(() => {}, !audio.disabled, 'meter')
   const cancel = test.cancel
   const [peak, setPeak] = useState<number | null>(null)
   useEffect(() => {
     if (test.active) setPeak((prev) => Math.max(prev ?? 0, test.level))
   }, [test.level, test.active])
   useEffect(() => {
-    if (!test.active) return
-    const timer = setTimeout(cancel, 5000)
-    void inspect()
-    return () => clearTimeout(timer)
-  }, [test.active, cancel, inspect])
+    if (test.active) void inspect()
+  }, [test.active, inspect])
   const granted = info.permission === 'granted'
   const ready = runtime.components.mac_voice?.state === 'ready'
   const busy = test.active || test.starting
@@ -232,7 +229,7 @@ function Setup({
       </div>
       <div className="mx-card mx-sound">
         <AudioChoices {...audio} disabled={busy || audio.disabled} />
-        <div className="mx-test">
+        <div className="mx-test" data-active={test.active}>
           <button
             disabled={!granted || !ready || test.starting || audio.disabled}
             onClick={() => {
@@ -290,6 +287,7 @@ export function MacShell({
   const [info, setInfo] = useState<MacDiagnostics>()
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   const [error, setError] = useState('')
+  const [context, setContext] = useState({ used: 0, window: 0, turns: 0 })
   const [model, setModel] = useState('')
   const revision = useRef(0)
   const inspect = useCallback(async (action?: 'ask' | 'privacy') => {
@@ -306,6 +304,12 @@ export function MacShell({
         list.filter((d) => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default')
       )
       const thread = chat?.threads.find((t) => t.id === chat.active_thread)
+      if (chat?.context)
+        setContext({
+          used: chat.context.input_tokens,
+          window: chat.context.context_window,
+          turns: chat.context.messages
+        })
       setModel(
         chat?.available
           ? thread?.selected_model || chat.context?.model || 'Chat model configured'
@@ -320,6 +324,10 @@ export function MacShell({
   useEffect(() => {
     void window.marvi.getRuntime().then(applyRuntimeState)
     const off = window.marvi.onRuntime(applyRuntimeState)
+    const revoked = window.marvi.onMicrophoneRevoked(() => {
+      void inspect()
+      setView('Setup')
+    })
     const refresh = (): void => {
       void inspect()
     }
@@ -327,6 +335,7 @@ export function MacShell({
     window.addEventListener('focus', refresh)
     navigator.mediaDevices?.addEventListener('devicechange', refresh)
     return () => {
+      revoked()
       off()
       window.removeEventListener('focus', refresh)
       navigator.mediaDevices?.removeEventListener('devicechange', refresh)
@@ -364,66 +373,111 @@ export function MacShell({
   const service = runtime.components.mac_voice
   const connected = runtime.components.gateway?.state === 'ready'
   const audio = info && { info, devices, save, disabled: background.phase !== 'off' }
+  const nav = (items: Page[]): React.JSX.Element[] =>
+    items.map((title) => (
+      <button
+        key={title}
+        className={'nav-item mx-nav' + (page === title ? ' active' : '')}
+        aria-current={page === title ? 'page' : undefined}
+        onClick={() => go(title)}
+      >
+        <AbstractIcon className="nav-icon" name={tabs[title]} size={17} />
+        <span className="nav-label">{title}</span>
+        <span className="nav-code">{title.slice(0, 2).toUpperCase()}</span>
+      </button>
+    ))
   return (
-    <div className="mx-shell" data-solid={info?.reducedTransparency}>
-      <aside className="mx-side mx-card">
-        <div className="mx-brand">{brand} Marvi</div>
-        <nav aria-label="Main navigation">
-          {Object.entries(tabs).map(([title, Icon], index) => (
-            <button
-              key={title}
-              className={'nav-item mx-nav' + (page === title ? ' active' : '')}
-              aria-current={page === title ? 'page' : undefined}
-              onClick={() => go(title as Page)}
-            >
-              <Icon size={18} />
-              <span className="nav-label">{title}</span>
-              <small>⌘{index === 3 ? ',' : index + 1}</small>
-            </button>
-          ))}
-        </nav>
-        <footer>
-          {background.phase !== 'off' && (
-            <button onClick={() => void window.marvi.backgroundVoice('stop')}>
-              <Mic size={14} /> Stop microphone
-            </button>
-          )}
-          <div>
-            <i data-online={connected} />
-            {connected ? 'Gateway online' : 'Gateway offline'}
-          </div>
-          <small>Marvi OS · macOS</small>
-        </footer>
-      </aside>
-      <div className={'mx-main mx-' + page.toLowerCase() + '-page'} key={page}>
-        {error && (
-          <div className="mx-warning" role="alert">
-            {error} <button onClick={() => void inspect()}>Retry</button>
-          </div>
-        )}
+    <div className="app-shell mac-shell" data-solid={info?.reducedTransparency}>
+      <div
+        className="app-body"
+        style={{
+          gridTemplateColumns: page === 'Chat' ? '248px minmax(0,1fr)' : '212px minmax(0,1fr)'
+        }}
+      >
+        <ElectricGazeBackground />
         {page === 'Chat' ? (
-          <Chat onExit={() => go('Voice')} sidebarHidden={false} />
-        ) : page === 'Providers' ? (
-          providers
-        ) : !audio ? (
-          <div className="mx-loading">Checking your Mac…</div>
-        ) : page === 'Setup' ? (
-          <Setup audio={audio} go={go} inspect={inspect} model={model} />
+          <div className="chat-shell mx-chat-page">
+            <Chat onExit={() => go('Voice')} sidebarHidden={false} />
+          </div>
         ) : (
-          <MacVoice
-            unavailable={
-              service?.state === 'ready'
-                ? ''
-                : service?.detail || 'Voice is unavailable. Check Setup.'
-            }
-            equipment={(disabled) => (
-              <AudioChoices {...audio} disabled={disabled || audio.disabled} />
-            )}
-            setup={() => go('Setup')}
-            model={model}
-          />
+          <>
+            <aside className="sidebar">
+              <header className="brand-block">
+                {brand}
+                <span className="brand-copy">
+                  <strong>MARVI</strong>
+                  <small>LOCAL INTELLIGENCE</small>
+                </span>
+              </header>
+              <nav aria-label="Main navigation">
+                <div className="nav-group">
+                  <h2 className="nav-group-label">CORE</h2>
+                  {nav(['Voice', 'Chat'])}
+                </div>
+                <div className="nav-group">
+                  <h2 className="nav-group-label">SETTINGS</h2>
+                  {nav(['Providers', 'Setup'])}
+                </div>
+              </nav>
+            </aside>
+            <main className={page === 'Voice' ? 'content' : 'content control-content'}>
+              {page === 'Voice' && (
+                <header className="topbar">
+                  <div>
+                    <AbstractIcon className="topbar-icon" name="voice" size={20} />
+                    <h1>Voice</h1>
+                  </div>
+                  <button className="voice-hud-phase" onClick={() => go('Setup')}>
+                    {service?.state === 'ready' ? 'Whisper · Metal' : 'Check Setup'}
+                  </button>
+                </header>
+              )}
+              <div className={'page-scroll mx-' + page.toLowerCase() + '-page'} key={page}>
+                {error && (
+                  <div className="mx-warning" role="alert">
+                    {error} <button onClick={() => void inspect()}>Retry</button>
+                  </div>
+                )}
+                {page === 'Providers' ? (
+                  providers
+                ) : !audio ? (
+                  <div>Checking your Mac…</div>
+                ) : page === 'Setup' ? (
+                  <Setup audio={audio} go={go} inspect={inspect} model={model} />
+                ) : (
+                  <MacVoice
+                    unavailable={
+                      service?.state === 'ready'
+                        ? ''
+                        : service?.detail || 'Voice is unavailable. Check Setup.'
+                    }
+                    equipment={(disabled) => (
+                      <AudioChoices {...audio} disabled={disabled || audio.disabled} />
+                    )}
+                    setup={() => go('Setup')}
+                    model={model}
+                    context={context}
+                  />
+                )}
+              </div>
+            </main>
+          </>
         )}
       </div>
+      <footer className="statusbar">
+        <div className="statusbar-side">
+          <button onClick={() => go('Setup')}>Gateway · {connected ? 'Online' : 'Offline'}</button>
+          {background.phase !== 'off' && (
+            <button onClick={() => void window.marvi.backgroundVoice('stop')}>
+              Stop microphone
+            </button>
+          )}
+        </div>
+        <div className="statusbar-side">
+          <button onClick={() => go('Voice')}>Voice ⌘1</button>
+          <button onClick={() => go('Setup')}>Setup ⌘,</button>
+        </div>
+      </footer>
     </div>
   )
 }

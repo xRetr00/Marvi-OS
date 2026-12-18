@@ -27,7 +27,10 @@ Python Gateway. With Xcode Command Line Tools, Node 24, npm 11 and uv, run
 for the optional local MLX model. The app bundle can also use a provider
 you configure. First launch opens **Setup**. You can use text Chat without
 granting microphone access. Choose a microphone, test the signal, preview
-a system voice and select a separate background input. Return with **⌘,**.
+a system voice and select a separate background input. The Mac Voice page
+uses Marvi’s original particle orb, calendar and activity panel. The five-second
+level check stays in the renderer and sends no audio to recognition. If macOS
+revokes access during capture, Marvi stops listening. Return with **⌘,**.
 Open **Voice → Hands-free** and allow microphone access.
 Say “Hey Marvi, what is the capital of France?” and pause. Leaving Voice stops
 foreground capture. To keep listening with the window hidden, choose

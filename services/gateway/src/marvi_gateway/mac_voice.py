@@ -84,6 +84,7 @@ class EchoCanceller:
         import numpy as np
         self.history = np.zeros(self.FRAME * 17, dtype=np.float64)
         self.echo_frame = False
+        self.playback_recent = False
         self.out = ctypes.create_string_buffer(self.FRAME * 2)
 
     def process(self, mic: bytes, reference: bytes) -> bytes:
@@ -98,7 +99,8 @@ class EchoCanceller:
         self.history[:-self.FRAME] = self.history[self.FRAME:]
         self.history[-self.FRAME:] = np.frombuffer(reference, dtype="<i2")
         previous = self.echo_frame
-        self.echo_frame = self.history.any() and self.matches_playback(mic)
+        self.playback_recent = bool(self.history.any())
+        self.echo_frame = self.playback_recent and self.matches_playback(mic)
         if previous:
             return bytes(len(mic))
         return self.out.raw
@@ -139,6 +141,7 @@ class HandsFree:
         self.pending = bytearray()
         self.audio = bytearray()
         self.active = False
+        self.onset_frames_left = 0
         self.voiced = self.quiet = 0
 
     def feed(self, pcm: bytes, reference: bytes = b"") -> dict:
@@ -155,16 +158,27 @@ class HandsFree:
             if self.vad.is_speech(frame, RATE):
                 self.voiced += 1
                 self.quiet = 0
+                if not self.active and self.echo.playback_recent:
+                    # VAD hangover can turn faint residual echo into a full
+                    # onset. Require one frame above -48 dBFS during playback.
+                    # Keep the pre-roll intact and never gate ongoing speech.
+                    import numpy as np
+
+                    samples = np.frombuffer(frame, dtype="<i2").astype(np.float32)
+                    if samples @ samples >= len(samples) * 128 ** 2:
+                        self.onset_frames_left = 9
             else:
                 self.quiet += 1
                 if self.quiet >= 3:
-                    self.voiced = 0
+                    self.voiced = self.onset_frames_left = 0
             self.audio.extend(frame)
             if not self.active:
                 del self.audio[:-15 * self.FRAME]  # 300 ms pre-roll
-                if self.voiced >= 9:
+                if self.voiced >= 9 and (not self.echo.playback_recent or self.onset_frames_left):
                     self.active = True
+                    self.onset_frames_left = 0
                     event["kind"] = "speech"
+                self.onset_frames_left = max(0, self.onset_frames_left - 1)
                 continue
             if self.quiet < 35 and len(self.audio) < 30 * RATE * 2:
                 continue

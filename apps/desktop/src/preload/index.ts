@@ -153,6 +153,10 @@ const marvi = {
     ipcRenderer.on('marvi:background-state', wrapped)
     return () => ipcRenderer.removeListener('marvi:background-state', wrapped)
   },
+  onMicrophoneRevoked: (listener: () => void): (() => void) => {
+    ipcRenderer.on('marvi:microphone-revoked', listener)
+    return () => ipcRenderer.removeListener('marvi:microphone-revoked', listener)
+  },
   onStopMicrophone: (listener: () => void): (() => void) => {
     ipcRenderer.on('marvi:stop-microphone', listener)
     return () => ipcRenderer.removeListener('marvi:stop-microphone', listener)

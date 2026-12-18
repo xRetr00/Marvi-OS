@@ -1602,6 +1602,8 @@ function previewAssistantState(state: AssistantState): void {
 let audioSettings: MacSettings | undefined
 let background: MacBackground | undefined
 let foregroundMic = ''
+let microphoneEpoch = 0
+let accessCheck: NodeJS.Timeout | undefined
 let screenLocked = false
 let asleep = false
 let inactive = false
@@ -1609,6 +1611,27 @@ let inactive = false
 function updateMicrophones(): void {
   const state = background?.state ?? { phase: 'off' }
   const active = state.phase !== 'off'
+  const monitoring = foregroundMic || (active && state.phase !== 'starting')
+  if (!monitoring && accessCheck) {
+    clearInterval(accessCheck)
+    accessCheck = undefined
+  }
+  if (
+    monitoring &&
+    !accessCheck &&
+    (app.isPackaged ||
+      !app.commandLine.hasSwitch('use-fake-device-for-media-stream') ||
+      systemPreferences.getMediaAccessStatus('microphone') === 'granted')
+  ) {
+    accessCheck = setInterval(() => {
+      const permission = systemPreferences.getMediaAccessStatus('microphone')
+      if (permission === 'denied' || permission === 'restricted') {
+        stopMicrophones()
+        if (mainWindow && !mainWindow.isDestroyed())
+          mainWindow.webContents.send('marvi:microphone-revoked')
+      }
+    }, 1000)
+  }
   tray?.setTitle(active ? 'Mic on' : foregroundMic ? 'Mic' : '')
   tray?.setToolTip(active ? backgroundLabels[state.phase] : 'Marvi OS')
   refreshTrayMenu()
@@ -1618,6 +1641,7 @@ function updateMicrophones(): void {
 }
 
 function stopMicrophones(): void {
+  microphoneEpoch++
   background?.stop()
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('marvi:stop-microphone')
 }
@@ -3618,6 +3642,7 @@ function startApp(): void {
       }
     })
     ipcMain.handle('marvi:start-chat-dictation', async (event, language, handsFree) => {
+      const epoch = microphoneEpoch
       if (macPreview) {
         if (event.sender !== mainWindow?.webContents || !isMarviPage(event.sender.getURL())) {
           throw new Error('Microphone access requires the Marvi window.')
@@ -3646,7 +3671,13 @@ function startApp(): void {
         if (!response.ok) throw await gatewayFailure(response, 'Dictation could not start')
         const session = (await response.json()) as { id: string }
         if (macPreview) {
-          if (background?.state.phase !== 'off' || screenLocked || asleep || inactive) {
+          if (
+            epoch !== microphoneEpoch ||
+            background?.state.phase !== 'off' ||
+            screenLocked ||
+            asleep ||
+            inactive
+          ) {
             void gatewayFetch(gateway() + '/chat/dictation/' + session.id, {
               method: 'DELETE'
             }).catch(() => {})
@@ -4591,6 +4622,13 @@ function startApp(): void {
     mainWindow = createMainWindow()
     if (macPreview) {
       mainWindow.webContents.on('render-process-gone', () => {
+        microphoneEpoch++
+        if (foregroundMic) {
+          void gatewayFetch(gateway() + '/chat/dictation/' + encodeURIComponent(foregroundMic), {
+            method: 'DELETE',
+            signal: AbortSignal.timeout(5000)
+          }).catch(() => {})
+        }
         foregroundMic = ''
         updateMicrophones()
       })

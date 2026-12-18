@@ -24,6 +24,21 @@ route. A missing device requires reselection. Neither path writes the system
 default. Main supplies the voice to both speech endpoints, and the Gateway
 passes it to say as one argument. Empty selections follow system defaults.
 
+Setup reserves the same exclusive microphone session as Voice but computes
+RMS locally and returns before PCM encoding or IPC. Its timer starts when the
+stream opens. Main checks macOS authorization every second during live capture
+and stops both paths on denial or restriction. A stop invalidates outstanding
+foreground session requests. A renderer crash discards the Gateway session.
+Device changes trigger enumeration only for pinned foreground inputs in the
+capture hook. Stale callbacks cannot reopen an ended session. The Swift helper
+exits on engine reconfiguration and requires manual restart.
+
+During foreground playback the detector requires at least one frame with
+RMS at or above 128 PCM16 units (about −48 dBFS) in the last nine frames
+before opening a turn. This rejects faint echo that WebRTC VAD continues
+to label speech. The extra check applies only while the reference history
+contains playback. It does not remove the pre-roll or gate an active turn.
+
 An explicit hands_free flag starts SpeexDSP and WebRTC VAD in the Mac worker.
 SpeexDSP processes 20 ms frames with a 320 ms filter tail. A normalized
 correlation check suppresses strongly matching playback while the adaptive

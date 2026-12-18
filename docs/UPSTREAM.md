@@ -1,5 +1,12 @@
 # Upstream Reuse Ledger
 
+## Mac capture monitoring and desktop restoration — 2026-12-18
+
+Reused the repository's particle orb, gaze background, calendar and activity
+views. Permission monitoring uses the existing Electron systemPreferences
+API and Chromium devicechange events. Verification uses the existing Vitest,
+NumPy and SpeexDSP installations. No dependency or license changes.
+
 ## Mac audio settings and UI — 2026-12-17
 
 The helper uses system Core Audio and AudioToolbox from the same Apple SDK

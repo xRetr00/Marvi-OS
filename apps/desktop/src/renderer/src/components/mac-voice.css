@@ -1,3 +1,99 @@
+.mac-voice {
+  height: 100%;
+  min-height: 340px;
+  display: grid;
+  grid-template-rows: minmax(165px, 1fr) auto auto;
+  gap: 16px;
+  padding: 14px 22px 24px;
+}
+.mac-field {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--ui-stroke-secondary);
+}
+.mac-signal {
+  position: absolute;
+  top: 15px;
+  inset-inline-start: 16px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--ui-text-secondary);
+  text-transform: uppercase;
+}
+.mac-transcript {
+  overflow: auto;
+  max-height: 25vh;
+  width: min(660px, 100%);
+  justify-self: center;
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.mac-transcript p {
+  margin: 6px 0;
+  white-space: pre-wrap;
+}
+.mac-transcript b {
+  color: var(--ui-text-secondary);
+  margin-inline-end: 14px;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+.mac-transcript p:only-child {
+  text-align: center;
+  color: var(--ui-text-secondary);
+}
+.mac-transcript [role='alert'] {
+  color: var(--ui-danger);
+}
+.mac-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+}
+.mac-actions button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 9px;
+  background: var(--ui-text-emphasis);
+  color: var(--ui-bg);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 12px 22px;
+  border: 1px solid var(--ui-stroke-primary);
+  cursor: pointer;
+}
+.mac-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.mac-actions .mac-cancel {
+  background: var(--ui-bg-raised);
+  color: var(--ui-text-primary);
+}
+.mac-actions button:hover:not(:disabled) {
+  border-color: var(--ui-accent);
+}
+.mac-hint {
+  text-align: center;
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+  margin: 0 0 12px;
+}
+.mac-actions {
+  flex-wrap: wrap;
+}
+.mac-device {
+  color: var(--ui-text-secondary);
+  text-align: center;
+  font-size: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  margin: 0 0 5px;
+}
 .mic-island {
   display: flex;
   align-items: center;

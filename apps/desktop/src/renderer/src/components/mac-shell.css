@@ -1,492 +1,247 @@
-html:has(.mx-shell),
-body:has(.mx-shell),
-#root:has(.mx-shell) {
-  background: transparent;
+.app-shell.mac-shell {
+  grid-template-rows: minmax(0, 1fr) 24px;
 }
-.mx-shell {
-  --muted: #b8c5da;
-  --edge: 1px solid #e4f1ff24;
-  --glaze: linear-gradient(150deg, #ffffff13, #b8d1ff06 55%, #eefaff0e);
-  color-scheme: dark;
-  display: grid;
-  grid-template-columns: clamp(174px, 18vw, 222px) minmax(0, 1fr);
-  height: 100dvh;
-  padding: 14px;
-  gap: 14px;
-  color: #f6f9ff;
-  font:
-    14px/1.4 -apple-system,
-    BlinkMacSystemFont,
-    sans-serif;
-  background:
-    radial-gradient(75% 85% at 90% 95%, #18668761, transparent 75%),
-    radial-gradient(65% 95% at 44% 22%, #43378475, transparent 80%),
-    linear-gradient(130deg, #0a162bd9, #080c1bea);
-}
-.mx-shell[data-solid='true'] {
-  background-color: #101728;
-  --glaze: linear-gradient(#202942, #192539);
-}
-.mx-card,
-.mx-shell :is(.mx-setup, .mac-voice, .mx-side) button {
-  border: var(--edge);
-  border-radius: 22px;
-  background: var(--glaze);
-  backdrop-filter: blur(28px) saturate(145%);
-  box-shadow:
-    inset 0 1px 0 #ffffff14,
-    0 10px 32px #02071826;
-}
-.mx-shell :is(.mx-setup, .mac-voice, .mx-side) button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border-radius: 24px;
-  min-height: 34px;
-  padding: 0 15px;
-  color: inherit;
-  font:
-    500 13px -apple-system,
-    sans-serif;
-  cursor: pointer;
-  box-shadow:
-    inset 0 1px #ffffff19,
-    0 3px 8px #0001;
-}
-.mx-shell :is(.mx-setup, .mac-voice, .mx-side) button:hover:enabled {
-  background-color: #ffffff1f;
-}
-.mx-shell :is(.mx-setup, .mac-voice, .mx-side) button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.mx-shell :focus-visible {
-  outline: 2px solid #80dbff;
-  outline-offset: 2px;
-}
-.mx-side {
-  display: flex;
-  flex-direction: column;
-  padding: 18px 10px;
-  min-height: 0;
-}
-.mx-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 20px;
-  font-weight: 650;
-  letter-spacing: -0.7px;
-  padding: 6px 12px 30px;
-}
-.mx-brand img {
-  width: 34px;
-  height: 34px;
-}
-.mx-shell .mx-side button.mx-nav {
-  justify-content: flex-start;
-  width: 100%;
-  height: 41px;
-  margin-bottom: 5px;
-  gap: 11px;
-  border-radius: 13px;
-  border-color: transparent;
-  box-shadow: none;
+.mac-shell .statusbar button,
+.mac-shell .topbar button,
+.mac-setup-link {
   background: none;
-  color: #d3dff2;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.mac-shell .statusbar button:hover,
+.mac-setup-link:hover {
+  color: var(--ui-accent);
+}
+.mac-shell .statusbar button {
+  font-size: 11px;
+}
+.mac-shell .topbar button,
+.mac-setup-link {
+  color: var(--ui-text-secondary);
+  font-size: 11px;
+}
+.mac-shell .content:not(.control-content) {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.mac-shell .mac-voice {
+  display: block;
+  padding: 0;
+  min-height: 390px;
+  --convo-bar-height: 96px;
+}
+.mac-voice .voice-card {
+  width: clamp(205px, 22vw, 268px);
+}
+.mac-shell[data-solid='true'] .voice-card {
+  background: var(--ui-bg-raised);
   backdrop-filter: none;
 }
-.mx-shell .mx-side button.active {
-  background: linear-gradient(110deg, #9ccfff44, #8eacff24);
-  border: var(--edge);
-  color: white;
-  box-shadow:
-    inset 0 1px #fff2,
-    0 4px 10px #0001;
+.mac-voice .mac-controls {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  height: var(--convo-bar-height);
+  z-index: 3;
 }
-.mx-nav small {
-  margin-left: auto;
-  opacity: 0.65;
+.mac-voice .convo-bar {
+  height: 35px;
+  bottom: auto;
+  top: 0;
+  padding: 0 18px;
 }
-.mx-side footer {
-  margin-top: auto;
-  padding: 12px 10px 2px;
+.mac-voice .mac-signal {
+  position: static;
+  white-space: nowrap;
+}
+.mac-voice .mac-hint {
+  margin: 0 0 0 auto;
+  font-size: 11px;
+}
+.mac-voice .mac-actions {
+  position: absolute;
+  inset: 35px 0 0;
+  align-items: center;
+  background: var(--ui-bg-raised);
+}
+.mac-voice .mac-actions button {
+  padding: 8px 15px;
   font-size: 12px;
 }
-.mx-side footer div,
-.mac-signal,
-.mx-model,
-.mx-bar,
-.mx-row,
-.mx-test,
-.mx-finish,
-.mac-actions,
-.mx-choices,
-.mx-choices label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.mac-voice .mac-transcript:not(:empty) {
+  background: var(--ui-bg-raised);
+  border: 1px solid var(--ui-stroke-secondary);
+  padding: 6px 14px;
+  pointer-events: auto;
+  max-height: 19vh;
 }
-.mx-side footer div {
-  margin: 12px 0 4px;
-}
-.mx-shell i[data-online] {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #a6b1c7;
-}
-.mx-shell i[data-online='true'] {
-  background: #64e8ba;
-  box-shadow: 0 0 10px #49e9ad80;
-}
-.mx-main {
-  min-height: 0;
-  position: relative;
-  overflow: auto;
-  border-radius: 22px;
-}
-.mx-chat-page {
-  display: grid;
-  grid-template-columns: 210px minmax(0, 1fr);
-  overflow: hidden;
-}
-.mx-providers-page {
-  padding: 16px;
-}
-.mx-warning,
-.mx-loading {
-  padding: 15px;
-}
-.mx-warning {
-  position: absolute;
-  top: 0;
+.mac-voice .voice-stack {
+  bottom: calc(var(--convo-bar-height) + 12px);
   z-index: 3;
-  background: #402534;
-  border-radius: 12px;
+  pointer-events: none;
 }
-.mx-setup,
-.mac-voice {
-  max-width: 940px;
-  margin: auto;
-  padding: 16px 26px;
+.mac-shell .topbar {
+  min-height: 48px;
+}
+.mac-shell .mac-voice .voice-hud-rig dd {
+  max-width: 100%;
+}
+.mac-shell .mac-voice .mac-transcript {
+  user-select: text;
 }
 .mx-setup {
-  max-width: 735px;
-  padding-top: clamp(20px, 6vh, 72px);
+  max-width: 760px;
+  padding: 28px;
+  margin: 0 auto;
 }
-.mx-setup h1,
-.mx-bar h1 {
-  margin: 0;
-  font-size: 30px;
-  font-weight: 620;
-  letter-spacing: -1px;
-  line-height: 1.2;
+.mx-setup h1 {
+  font-size: 22px;
+  margin: 6px 0;
 }
-.mx-kicker {
-  color: #9ed9ff;
-  font-size: 13px;
-  margin-bottom: 6px;
-  font-weight: 600;
+.mx-kicker,
+.mx-choices span {
+  font: 11px var(--font-mono, monospace);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ui-text-secondary);
 }
 .mx-setup p,
-.mx-shell small,
-.mac-signal,
-.mac-hint,
-.mac-device {
-  color: var(--muted);
-  margin: 4px 0 0;
+.mx-setup small {
+  font-size: 12px;
+  color: var(--ui-text-secondary);
+  margin: 4px 0;
 }
 .mx-steps,
 .mx-sound {
-  padding: 4px 20px;
+  border: 1px solid var(--ui-stroke-secondary);
+  background: var(--ui-bg-raised);
   margin: 18px 0;
+  padding: 0 16px;
+}
+.mx-row,
+.mx-finish,
+.mx-test,
+.mx-choices,
+.mx-choices label {
+  display: flex;
+  gap: 12px;
+  align-items: center;
 }
 .mx-row {
-  gap: 14px;
-  padding: 15px 0;
-}
-.mx-row + .mx-row {
-  border-top: var(--edge);
-}
-.mx-row > svg,
-.mx-choices label > svg:first-child,
-.mx-model svg {
-  flex: none;
-  color: #a9d9ff;
-}
-.mx-row div {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.mx-row p,
-.mx-shell small,
-.mac-hint,
-.mac-device {
-  font-size: 12px;
-}
-.mx-sound {
-  padding: 18px 20px;
-}
-.mx-test {
-  margin: 12px 0 16px;
-  gap: 16px;
-}
-.mx-test meter {
-  flex: 1;
-  min-width: 40px;
-}
-.mx-sound > small {
-  display: block;
-  margin-top: 9px;
-}
-.mx-finish,
-.mx-bar {
-  justify-content: space-between;
-}
-.mx-shell .mx-finish button,
-.mx-shell .mac-actions button {
-  min-height: 41px;
-  padding: 0 22px;
-  font-size: 14px;
-}
-.mx-shell .mx-setup button.mx-primary,
-.mx-shell .mac-actions button:first-child:not(.mac-cancel) {
-  background: linear-gradient(150deg, #d1f4ff, #90ccff 60%, #a1baff);
-  color: #091833;
-  font-weight: 620;
-  box-shadow:
-    inset 0 1px #fff8,
-    0 4px 20px #589fff30;
-}
-.mx-shell .mx-primary:hover,
-.mx-shell .mac-actions button:hover:enabled {
-  filter: brightness(1.1);
-}
-.mac-voice {
-  height: 100%;
-  display: grid;
-  grid-template-rows: auto minmax(175px, 1fr) auto;
-}
-.mx-bar h1 {
-  font-size: 26px;
-}
-.mac-signal {
+  padding: 14px 0;
   font-size: 13px;
 }
-.mx-shell :is(.mac-voice, .mx-setup) button.mx-icon {
-  border-radius: 50%;
-  height: 39px;
-  width: 39px;
-  flex: none;
-  padding: 0;
+.mx-row + .mx-row {
+  border-top: 1px solid var(--ui-stroke-secondary);
 }
-.mac-field {
-  position: relative;
-  display: grid;
-  place-items: center;
-  isolation: isolate;
-  overflow: hidden;
+.mx-row > svg {
+  width: 17px;
+  color: var(--ui-text-secondary);
 }
-.mx-planet {
-  position: absolute;
-  inset: -8% 0;
-  mask-image: linear-gradient(transparent, black 16% 84%, transparent);
-  display: grid;
-  place-items: center;
-  background: radial-gradient(closest-side, #8274e153, transparent);
-}
-.mx-planet:before,
-.mx-planet:after {
-  content: '';
-  position: absolute;
-  height: 73%;
-  aspect-ratio: 1;
-  border: 1px solid #c3dbff25;
-  border-radius: 50%;
-  background: linear-gradient(155deg, #d0ebff14, transparent 31%, transparent 67%, #93d6ff12);
-  box-shadow:
-    inset 0 0 32px #afc9ff12,
-    0 0 60px #996dff22;
-}
-.mx-planet:after {
-  height: 64%;
-  border-color: #defaff61;
-  background:
-    radial-gradient(ellipse 66% 42% at 30% 5%, #fff6, transparent 65%),
-    radial-gradient(ellipse 49% 53% at 85% 82%, #39cdff66, transparent 72%),
-    radial-gradient(ellipse 65% 50% at 22% 83%, #c865ff57, transparent),
-    linear-gradient(150deg, #8b8bf740, #1619444a);
-  box-shadow:
-    inset 3px 3px 12px #d3ebff61,
-    inset -6px -7px 26px #79b8ff66,
-    0 0 45px #8b6dff45;
-  z-index: -1;
-}
-.mx-planet .voice-orb-canvas {
-  position: absolute;
-  width: 100%;
-  height: 100%;
-  mix-blend-mode: screen;
-  filter: brightness(1.4);
-}
-.mx-model {
-  position: absolute;
-  top: 16px;
-  left: 0;
-  padding: 7px 12px;
-  max-width: 55%;
-  font-size: 12px;
-  color: #e3edff;
-}
-.mx-model span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.mx-engine {
-  left: auto;
-  right: 0;
-}
-.mac-transcript:not(:empty) {
-  position: absolute;
-  bottom: 10px;
-  max-width: 95%;
-  max-height: 45%;
-  overflow: auto;
-  background: #0e152be6;
-  backdrop-filter: blur(25px);
-  border: var(--edge);
-  padding: 12px 20px;
-  border-radius: 18px;
-  user-select: text;
-}
-.mac-transcript p {
-  margin: 4px;
-  white-space: pre-wrap;
-}
-.mac-transcript b {
-  color: #a6ddff;
-  margin-right: 10px;
-}
-.mx-shell [role='alert'] {
-  color: #ffcbcd;
-}
-.mac-controls {
-  padding: 18px 22px;
-  max-width: 720px;
-  width: 100%;
-  justify-self: center;
-}
-.mx-choices label {
-  flex: 1;
-  min-width: 0;
-  background: #040d222e;
-  border: var(--edge);
-  border-radius: 14px;
-  padding: 8px 13px;
-}
+.mx-row > div,
+.mx-test meter,
+.mx-choices label,
 .mx-choices span {
   flex: 1;
   min-width: 0;
-  color: var(--muted);
-  font-size: 11px;
+}
+.mx-test {
+  margin: 16px 0;
+}
+.mx-sound {
+  padding: 16px;
+}
+.mx-sound > small {
+  display: block;
+  margin-top: 10px;
+}
+.mx-finish {
+  justify-content: space-between;
+}
+.mx-setup button,
+.mx-icon,
+.mx-warning button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  border: 1px solid var(--ui-stroke-primary);
+  padding: 8px 12px;
+  background: var(--ui-bg);
+  font-size: 12px;
+  cursor: pointer;
+}
+.mx-setup button:disabled,
+.mx-icon:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.mx-setup .mx-primary {
+  color: var(--ui-bg);
+  background: var(--ui-text-emphasis);
+}
+.mx-choices label > svg:last-child {
+  display: none;
 }
 .mx-choices select {
   display: block;
-  appearance: none;
-  background: none;
-  color: white;
   width: 100%;
-  border: 0;
-  padding: 0;
   font:
-    500 14px/1.5 -apple-system,
+    12px -apple-system,
     sans-serif;
+  color: var(--ui-text-primary);
+  background: var(--ui-bg);
+  margin-top: 4px;
+  padding: 4px;
+  border: 1px solid var(--ui-stroke-secondary);
   text-overflow: ellipsis;
-  cursor: pointer;
 }
-.mx-choices label {
-  position: relative;
+.mac-voice .mx-choices {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin: 10px 0;
+  gap: 8px;
 }
-
-.mx-choices label > svg:last-child {
-  pointer-events: none;
+.mac-voice .mx-choices label:first-child {
+  grid-column: 1/-1;
 }
-.mac-hint,
-.mac-device {
-  text-align: center;
-  margin: 12px auto;
-  max-width: 520px;
-}
-.mac-actions {
-  justify-content: center;
-  flex-wrap: wrap;
-}
-@media (max-height: 710px), (max-width: 980px) {
-  .mx-setup,
-  .mac-voice {
-    padding: 8px 12px;
-  }
-  .mx-row {
-    padding: 10px 0;
-  }
-  .mx-steps,
-  .mx-sound {
-    margin: 12px 0;
-  }
-  .mx-shell .mac-actions button {
-    padding: 0 14px;
-  }
-  .mac-controls {
-    padding: 12px 16px;
-  }
-}
-.mx-side .mx-nav:before,
-.mx-side .mx-nav:after {
+.mac-voice .mx-choices label svg {
   display: none;
 }
-.mx-shell .mx-nav.active .nav-label {
-  color: white;
+.mac-voice .mx-choices span {
+  font-size: 10px;
 }
-.mx-shell .mx-chat-page {
-  background: #09102340;
-  border: var(--edge);
+.mac-voice .mx-icon {
+  padding: 5px;
+  align-self: end;
 }
-.mx-shell
-  .mx-chat-page
-  :is(.chat-page, .chat-workspace-content, .chat-body-area, .chat-main, .chat-compose) {
-  background: transparent;
+.mx-warning,
+.mac-shell [role='alert'] {
+  color: var(--ui-danger);
 }
-.mx-shell .mx-chat-page > aside,
-.mx-shell .chat-compose-field,
-.mx-shell .chat-starters button,
-.mx-shell .provider-row {
-  background: var(--glaze);
-  border: var(--edge);
+@media (max-width: 1040px) {
+  .mac-voice .voice-calendar-card {
+    display: none;
+  }
+  .mac-voice .voice-orb-surface {
+    right: 224px;
+  }
+  .mac-voice .voice-activity-card {
+    right: 12px;
+  }
+  .mac-voice .mac-hint {
+    max-width: 265px;
+  }
 }
-.mx-shell .provider-row {
-  border-radius: 18px;
-  padding: 16px;
-  margin: 10px 0;
-}
-.mx-shell .provider-row button.phase {
-  border: var(--edge);
-  background: #ffffff10;
-  border-radius: 18px;
-  color: white;
-  font:
-    500 13px -apple-system,
-    sans-serif;
-  text-transform: none;
-}
-.mx-shell .provider-row button.phase:hover {
-  background: #fff2;
-}
-.mx-shell .chat-unavailable,
-.mx-shell .chat-starters button span {
-  color: #a9dcff;
+@media (max-height: 690px) {
+  .mx-setup {
+    padding: 12px 20px;
+  }
+  .mx-row {
+    padding: 9px 0;
+  }
+  .mac-voice .voice-card {
+    top: 10px;
+    max-height: calc(100% - 116px);
+    overflow: auto;
+  }
 }

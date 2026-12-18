@@ -91,6 +91,46 @@ describe('Mac background microphone', () => {
     expect(child.kill).toHaveBeenCalledOnce()
   })
 
+  it.each([
+    [8, /permission/],
+    [9, /route/],
+    [11, /input unavailable/]
+  ] as const)(
+    'releases the native session on helper exit %i and ignores late events',
+    async (code, reason) => {
+      vi.useFakeTimers()
+      const { service, child, request, feed } = harness()
+      await service.start()
+      child.stdout.write('ready\n')
+      child.emit('exit', code)
+      await feed('utterance', 'Hey Marvi, what time is it?')
+      expect(service.state).toEqual({ phase: 'off', error: expect.stringMatching(reason) })
+      expect(request).toHaveBeenLastCalledWith(
+        '/chat/dictation/test',
+        expect.objectContaining({ method: 'DELETE' })
+      )
+      expect(vi.getTimerCount()).toBe(0)
+    }
+  )
+
+  it('holds standby through two hours of simulated heartbeats and repeated stops', async () => {
+    vi.useFakeTimers()
+    for (let round = 0; round < 12; round++) {
+      const { service, child, feed, request } = harness()
+      await service.start()
+      child.stdout.write('ready\n')
+      for (let tick = 0; tick < 120; tick++) {
+        await vi.advanceTimersByTimeAsync(5000)
+        await feed('utterance', 'unrelated conversation')
+      }
+      expect(service.state.phase).toBe('standby')
+      expect(request.mock.calls.some(([path]) => path === '/chat')).toBe(false)
+      service.stop()
+      expect(child.kill).toHaveBeenCalledOnce()
+      expect(vi.getTimerCount()).toBe(0)
+    }
+  })
+
   it('fails closed when the helper stalls', async () => {
     vi.useFakeTimers()
     const { service, child } = harness()

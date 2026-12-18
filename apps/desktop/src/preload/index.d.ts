@@ -107,6 +107,7 @@ export interface MarviDesktopApi {
   onNavigate: (listener: (page: 'Voice' | 'Activity') => void) => () => void
   backgroundVoice: (action?: BackgroundAction) => Promise<BackgroundState>
   onBackgroundVoice: (listener: (state: BackgroundState) => void) => () => void
+  onMicrophoneRevoked: (listener: () => void) => () => void
   onStopMicrophone: (listener: () => void) => () => void
   getRuntime: () => Promise<RuntimeStatus>
   getVoiceSession: () => Promise<{ url: string; room: string; token: string }>

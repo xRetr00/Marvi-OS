@@ -606,3 +606,16 @@ in the local profile. Default each to the system route and require an explicit
 choice to pin it. Detect missing devices and offer reselection. Share a single
 installed speech voice across both paths. Keep Mac navigation separate while
 reusing Chat, Providers, the voice orb and the permission-checked bridge.
+
+## ADR-036 — Share the desktop Voice design and keep level checks local
+
+Mac uses Marvi’s existing Voice field, calendar, activity view, shell styles
+and Chat workspace. The OS-specific surface supplies supported navigation,
+shortcuts and audio controls. A separate visual theme would duplicate layout
+and accessibility work.
+
+The microphone test reserves the normal foreground session so the tray,
+lock and sleep controls continue to work. Only the renderer processes samples
+during this check. It computes a level and skips the transcription queue.
+A revoked permission cancels listening. Granting access never starts a new
+session automatically.

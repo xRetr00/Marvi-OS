@@ -1,6 +1,6 @@
 # Native macOS support
 
-Updated 2026-12-17. [Setup and verification](phases/macos.md) · [UI contract](UI.md)
+Updated 2026-12-18. [Setup and verification](phases/macos.md) · [UI contract](UI.md)
 
 ## Scope and shipping criteria
 
@@ -17,12 +17,12 @@ after testing accessibility, resource use and window behavior.
 | Area | Implemented | Remaining checks or limitations |
 | --- | --- | --- |
 | Shell | arm64 app, menu bar, Dock restore, window controls, Island below menu bar | Preview signing, appearance and accessibility qualification |
-| Mac UI | First-run Setup, four Mac sections, keyboard shortcuts, glass Voice layout and capability status | Light appearance, localization, native menus and VoiceOver checks |
-| Audio setup | Permission status and recovery, five-second signal check, separate foreground and background input choices, installed voice preview | Validate live TCC prompts, device routing and removal on hardware |
+| Mac UI | First-run Setup, four Mac sections, keyboard shortcuts, original desktop Voice layout and capability status | Light appearance, localization, native menus and VoiceOver checks |
+| Audio setup | Active permission monitoring, local five-second signal check, separate foreground and background input choices, installed voice preview | Validate live TCC prompts, device routing and removal on hardware |
 | Gateway | Bundled Python, per-launch token, loopback, SQLite threads, process supervision | Crash recovery and upgrades on clean machines |
 | Chat | Streaming text, provider selection, local MLX launcher | MLX and model are separate. Test cloud providers and Keychain migration |
 | Voice | Tap-to-talk, Chat dictation, Metal Whisper, interruptible system speech, optional foreground hands-free | Synthetic input tested. Physical audio, echo and noise qualification remain open |
-| Microphone | AudioWorklet, input label, stalled-track watchdog, one hands-free retry, SpeexDSP acoustic echo cancellation with reply reference | Verify real speaker leakage, route changes, external devices and long sessions |
+| Microphone | AudioWorklet, input label, stalled-track watchdog, one hands-free retry, SpeexDSP acoustic echo cancellation with reply reference | Default input signal verified. Five synthetic echo delays passed. Check quiet interruptions, physical echo, external routes and sustained live use |
 | Background voice | Opt-in Swift helper, native menu start and stop, Island status and interruption, lock and sleep shutdown | Test live permissions, audio routes, echo, user switching, battery and Spaces on hardware |
 | Release | Local ZIP build, signature check, isolated smoke profiles | No notarization, stable signing identity, installer or Mac updater |
 
@@ -37,7 +37,9 @@ after testing accessibility, resource use and window behavior.
    Compare native Core Audio voice processing against the shipped
    AudioWorklet and SpeexDSP path on the same devices. Check pinned inputs and
    system-default recovery after route changes. Require a multi-hour
-   soak without self-triggered replies or leaked microphone access.
+   live soak without self-triggered replies or leaked microphone access.
+   Two hours of synthetic noise and simulated background sessions cover
+   buffering and lifecycle checks. Physical echo and battery tests remain open.
 2. **Native voice and Island qualification.** Compare the Swift helper with
    foreground capture on the same hardware. Verify real lock, sleep, fast
    user switching, route loss, permissions and microphone-indicator cleanup.

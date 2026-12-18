@@ -10,26 +10,29 @@ The Mac navigation contains Voice (⌘1), Chat (⌘2), Providers (⌘3) and
 Setup (⌘,). First launch opens Setup. Moving to another section dismisses
 onboarding. Setup offers text-only use, provider configuration, system
 microphone access, local recognition status, audio selectors and a level test.
-The sidebar reports Gateway availability independently of Windows services.
+The status bar reports Gateway availability independently of Windows services.
 
-The Mac window uses native vibrancy and translucent CSS panels. Reduce
-Transparency selects opaque panels. The particle orb respects reduced motion,
-uses a cool idle palette and responds to microphone level. Text identifies
-the current phase, time remaining, transcript and reply. Voice keeps input
-and speech selectors in the control panel, disabled during active turns.
+Mac uses the original Marvi shell, grouped navigation, typography, Chat
+workspace and Voice field. Share the grid, particle orb, phase colors, gaze
+background, calendar and activity views with the desktop. Keep the original
+card material and respect Reduce Transparency. Hide the calendar on narrow
+windows. The calendar shows dates only. The context display uses the active
+Chat snapshot. Keep microphone and speech selectors in the activity panel.
+Disable selection during turns. The lower bar carries the live phase, meter,
+time remaining and explicit start and stop actions.
 Start speaking requests microphone permission. Finish and send or Discard
 releases capture. Generation and playback have separate stop controls.
-Voice also offers Hands-free. The active input label appears above
-the controls with “Echo cancellation on” during hands-free capture. A lost
+Voice shows the device label during manual capture and “Echo cancellation on”
+during hands-free capture. Permission loss stops capture and opens Setup. A lost
 input returns the user to wake standby after one successful reopen. Persistent
 mute or repeated failure stops capture and shows a recovery message.
-The orb area shows wake standby, speech input,
+The lower bar shows wake standby, speech input,
 thinking or speaking, with a talk-to-interrupt hint. Transcript and reply
 stay visible between turns. The microphone hint and End hands-free button
 remain visible while armed. Closing or leaving Voice ends foreground capture.
 
-**Background** is a separate, explicit action. The Voice panel explains
-that capture survives hiding the window and offers a stop control. The
+**Background** is a separate, explicit action. The Voice panel shows when
+background capture is active and offers a stop control. The
 menu bar shows Mic on, current state, Interrupt Reply during generation or
 playback, and Stop Microphone. The foreground microphone also has a menu
 stop action. The Dynamic Island replaces the idle line with a microphone

@@ -1,4 +1,4 @@
-import { AudioLines, Cpu, SlidersHorizontal, Radio } from 'lucide-react'
+import { AudioLines, Radio } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { useDictation } from '../chat/useDictation'
 import { markdownToSpeechChunks } from '../chat/speech-text'
@@ -7,6 +7,7 @@ import { AbstractIcon } from './abstract-icon'
 import { repeatsPlayback, voiceCommand } from '../../../shared/mac-wake'
 import { backgroundLabels } from '../../../shared/background-voice'
 import { useBackgroundVoice } from './use-background-voice'
+import { ActivityView, CalendarView } from './voice-cards'
 import './mac-voice.css'
 
 type Phase = 'ready' | 'thinking' | 'speaking'
@@ -16,14 +17,21 @@ export function MacVoice({
   unavailable,
   equipment,
   setup,
+  context,
   model
 }: {
   unavailable: string
   equipment?: (disabled: boolean) => ReactNode
   setup?: () => void
+  context?: { used: number; window: number; turns: number }
   model?: string
 }): React.JSX.Element {
   const background = useBackgroundVoice()
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 60000)
+    return () => clearInterval(timer)
+  }, [])
   const armed = background.phase !== 'off'
   const [phase, setPhase] = useState<Phase>('ready')
   const [heard, setHeard] = useState('')
@@ -202,40 +210,15 @@ export function MacVoice({
   const display = armed ? backgroundLabels[background.phase] : status
   const live = armed || mic.active || busy || working
   return (
-    <section className="mac-voice" aria-label="Mac voice">
-      <header className="mx-bar">
-        <div>
-          <h1>Voice</h1>
-          <span className="mac-signal" role="status">
-            <i data-online={live} />
-            {display}
-          </span>
-        </div>
-        <button
-          className="mx-icon"
-          aria-label="Audio settings"
-          title="Audio settings"
-          onClick={setup}
-        >
-          <SlidersHorizontal size={17} />
-        </button>
-      </header>
-      <div className="mac-field">
-        <div className="mx-planet" data-active={live}>
-          <VoiceOrb
-            active={live}
-            level={mic.level}
-            phase={armed ? (talking ? background.phase : 'listening') : state}
-          />
-        </div>
-        <div className="mx-model mx-card">
-          <Cpu size={15} />
-          <span>{model || 'Choose a model in Providers'}</span>
-        </div>
-        <div className="mx-model mx-engine mx-card">
-          <AudioLines size={15} />
-          {unavailable ? 'Recognition offline' : 'Whisper · Metal'}
-        </div>
+    <section className="mac-voice voice-page" aria-label="Mac voice">
+      <div className="voice-orb-surface">
+        <VoiceOrb
+          active={live}
+          level={mic.level}
+          phase={armed ? (talking ? background.phase : 'listening') : state}
+        />
+      </div>
+      <div className="voice-stack">
         <div className="mac-transcript" aria-live="polite">
           {!armed && heard && (
             <p>
@@ -252,21 +235,44 @@ export function MacVoice({
           {error && !armed && <p role="alert">{error}</p>}
         </div>
       </div>
-      <div className="mac-controls mx-card">
-        {equipment?.(live)}
-        {mic.active && (
-          <p className="mac-device">
-            {mic.device}
-            {handsFree ? ' · Echo cancellation on' : ''}
-          </p>
-        )}
-        <p className="mac-hint">
-          {armed
-            ? 'Listening in the background. Say “Hey Marvi” or “Stop listening”.'
-            : handsFree
-              ? 'Mic on · Pause to send. Ask follow-ups within 15 seconds or say “Stop listening”.'
-              : 'Hands-free listens here. Background listens even when hidden. Say “Hey Marvi” to send questions to your Chat model.'}
-        </p>
+      <CalendarView calendar={{ connected: false, events: [] }} now={now} />
+      <ActivityView
+        activity={{ calls: [], running: 0, context: context ?? { used: 0, window: 0, turns: 0 } }}
+        rig={
+          <>
+            <dl className="voice-hud-rig">
+              <div>
+                <dt>LLM</dt>
+                <dd>{model || 'Choose a model in Providers'}</dd>
+              </div>
+              <div>
+                <dt>Speech in</dt>
+                <dd>Whisper · Metal</dd>
+              </div>
+            </dl>
+            {equipment?.(live)}
+            <button className="mac-setup-link" onClick={setup}>
+              Audio settings
+            </button>
+          </>
+        }
+      />
+      <div className="mac-controls">
+        <div className="convo-bar">
+          <span className="mac-signal" role="status">
+            {display}
+          </span>
+          <meter aria-label="Microphone level" min={0} max={1} value={mic.level} />
+          <div className="mac-hint">
+            {armed
+              ? 'Background on · Say “Stop listening” to end'
+              : handsFree
+                ? 'Echo cancellation on · Talk to interrupt'
+                : mic.active
+                  ? mic.device
+                  : 'Say “Hey Marvi” in hands-free or background mode'}
+          </div>
+        </div>
         <div className="mac-actions">
           {armed ? (
             <>
